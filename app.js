@@ -37,7 +37,7 @@
       return normalizeData(parsed);
     } catch { return normalizeData({}); }
   }
-  function normalizeData(parsed={}) { return {records:Array.isArray(parsed.records)?parsed.records:[],stufas:Array.isArray(parsed.stufas)?parsed.stufas:[],people:{employers:Array.isArray(parsed.people?.employers)?parsed.people.employers:['Nelson','Pai','Edinho','Laurinho','Zé','Rogério','Arildo'],workers:unique([...(Array.isArray(parsed.people?.workers)?parsed.people.workers:['Eros','Nelson','Ivonei','Cauã','Pablo','Darci','Jackson','Rafael','Laurinho','Zé','Arildo']),'Silvani']),buyers:Array.isArray(parsed.people?.buyers)?parsed.people.buyers:['Gabi','Boa Vista','BAT','Premium']}}; }
+  function normalizeData(parsed={}) { return {records:Array.isArray(parsed.records)?parsed.records:[],stufas:Array.isArray(parsed.stufas)?parsed.stufas:[],serviceTypes:unique([...(Array.isArray(parsed.serviceTypes)?parsed.serviceTypes:['Desbrota'])]),people:{employers:Array.isArray(parsed.people?.employers)?parsed.people.employers:['Nelson','Pai','Edinho','Laurinho','Zé','Rogério','Arildo'],workers:unique([...(Array.isArray(parsed.people?.workers)?parsed.people.workers:['Eros','Nelson','Ivonei','Cauã','Pablo','Darci','Jackson','Rafael','Laurinho','Zé','Arildo']),'Silvani']),buyers:Array.isArray(parsed.people?.buyers)?parsed.people.buyers:['Gabi','Boa Vista','BAT','Premium']}}; }
   function openOfflineDb() {
     if(!('indexedDB' in window))return Promise.reject(new Error('IndexedDB indisponível'));
     if(!idbPromise)idbPromise=new Promise((resolve,reject)=>{const request=indexedDB.open(IDB_NAME,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains(IDB_STORE))request.result.createObjectStore(IDB_STORE);};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(new Error('Banco local bloqueado'));});
@@ -75,12 +75,16 @@
   function showToast(message) { const t = $('#toast'); t.textContent = message; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
   function mondayStart(d) { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); x.setHours(0, 0, 0, 0); return x; }
 
+  function calendarVisible(record) {
+    if(activeView==='services')return D.familyRecord(record)&&record.workType==='service';
+    return D.visibleInMode(record,mode);
+  }
   function monthRecords() {
     const key = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
-    return data.records.filter(r => r.date.startsWith(key) && belongsToMode(r,mode));
+    return data.records.filter(r => r.date.startsWith(key) && calendarVisible(r));
   }
   function belongsToMode(record, selectedMode) { return D.visibleInMode(record,selectedMode); }
-  function recordsOn(iso) { return data.records.filter(r => r.date === iso && belongsToMode(r,mode)); }
+  function recordsOn(iso) { return data.records.filter(r => r.date === iso && calendarVisible(r)); }
   function updateSeasonLabel(){const year=D.seasonStartYear(new Date());$('.season-switch span:first-child').innerHTML=`<i></i> ${year} / ${year+1}`;}
   function render() { updateSeasonLabel();renderCalendar(); renderSummary(); renderDayRecords(); renderAltView(); renderPickers(); }
 
@@ -91,14 +95,14 @@
     const gridStart = new Date(first);gridStart.setDate(first.getDate()-first.getDay());
     const header = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(d => `<div class="weekday">${d}</div>`).join('');
     const cells = [];
-    const visible = [...data.records.filter(r => belongsToMode(r,mode))];
+    const visible = [...data.records.filter(calendarVisible)];
     for (let i = 0; i < 42; i++) {
       const d = new Date(gridStart); d.setDate(d.getDate() + i);
       const iso = localISO(d);
       const records = visible.filter(r => r.date === iso);
       const muted = d.getMonth() !== currentMonth.getMonth();
       const chips = records.slice(0, 2).map(r => {
-        let label = r.mode==='tractor' ? `Trator · ${r.duration==='half'?'meio dia':'dia inteiro'}` : D.familyRecord(r) ? (data.stufas.find(s => s.id === r.stufaId)?.name || 'Nossa estufada') : (r.destination || 'Trabalho');
+        let label = r.mode==='tractor' ? `Trator · ${r.duration==='half'?'meio dia':'dia inteiro'}` : r.workType==='service' ? (r.serviceType||'Serviço') : D.familyRecord(r) ? (data.stufas.find(s => s.id === r.stufaId)?.name || 'Nossa estufada') : (r.destination || 'Trabalho');
         const family=D.familyRecord(r);const employer=D.thirdPartyRecord(r);
         return `<div class="event-chip ${family?'ours':''} ${r.mode==='tractor'?'tractor':''} ${employer?'employer-chip':''}" ${employer?`style="--employer-hue:${employerHue(r.destination)}"`:''} data-calendar-record="${r.id}" title="Duplo clique para editar">${esc(label)}</div>`;
       }).join('') + (records.length > 2 ? `<div class="event-chip more">+${records.length - 2} registros</div>` : '');
@@ -118,7 +122,14 @@
     const start = mondayStart(new Date());
     const thisWeek = records.filter(r => { const d = new Date(`${r.date}T12:00:00`); return d >= start && d < new Date(start.getTime() + 7 * 86400000); });
     let cards;
-    if (mode === 'tractor') {
+    if(activeView==='services'){
+      const services=records.filter(r=>D.familyRecord(r)&&r.workType==='service');
+      const serviceDays=D.sumDays(services);
+      const serviceDeals=services.flatMap(D.participantDeals);
+      const repayment=serviceDeals.filter(d=>d.settlement==='exchange').reduce((sum,d)=>sum+(Number(d.exchangeDays)||0),0);
+      const owing=serviceDeals.filter(d=>d.settlement==='cash'&&!d.paid).reduce((sum,d)=>sum+(Number(d.amount)||0),0);
+      cards=[['Serviços registrados',`${services.length}`,'na safra atual','sprout'],['Dias de serviço',D.formatNumber(serviceDays),'meios dias somam 0,5','calendar-days'],['Dias devolvidos',D.formatNumber(repayment),'pela equipe da família','users-round'],['A pagar',brl(owing),'aos camaradas deste serviço','ellipsis']];
+    } else if (mode === 'tractor') {
       const lends=records.filter(r=>r.mode==='tractor');
       const asDays=r=>r.duration==='half'?0.5:1;
       const weekly=thisWeek.filter(r=>r.mode==='tractor');
@@ -130,7 +141,7 @@
       const done = seasonStufas.filter(s => s.status === 'done').length;
       const weekIds = unique(thisWeek.filter(r=>D.familyRecord(r)&&r.stufaId).map(r => r.stufaId));
       const open = seasonStufas.filter(s => s.status === 'open').length;
-      const familyRecords=records.filter(D.familyRecord);
+      const familyRecords=records.filter(r=>D.familyRecord(r)&&r.workType!=='service');
       const workDays = D.sumDays(familyRecords);
       const deals = familyRecords.flatMap(D.participantDeals);
       const owing = deals.filter(d => d.settlement === 'cash' && !d.paid).reduce((sum,d)=>sum+Number(d.amount||0),0);
@@ -146,7 +157,7 @@
       const stufasDone=D.externalStufaTotals(jobs);
       cards = [['Dias que trabalhei para patrões', `${D.formatNumber(workedDays)}`, 'meios dias somam 0,5', 'calendar-days'], ['Estufadas para patrões', `${D.formatNumber(stufasDone)}`, 'frações somadas separadas dos dias', 'sprout'], ['Valor registrado', brl(amount), 'serviços lançados', 'arrow-up-right'], ['A receber', brl(unpaid), 'do contratante', 'ellipsis'], ['Troca a receber', `${D.formatNumber(credit)} d`, 'saldo positivo com os parceiros', 'users-round']];
     }
-    cards.unshift(['Dias trabalhados por Eros', D.formatNumber(D.personalWorkDays(records)), 'safra atual · patrões + nossa colheita', 'users-round']);
+    if(activeView!=='services')cards.unshift(['Dias trabalhados por Eros', D.formatNumber(D.personalWorkDays(records)), 'safra ativa · patrões, colheitas e serviços', 'users-round']);
     $('#summary-cards').innerHTML = cards.map(([label, value, hint, iconName]) => `<article class="stat-card"><span class="stat-icon">${icon(iconName,15)}</span><span class="stat-label">${label}</span><strong>${value}</strong><small>${hint}</small></article>`).join('');
   }
 
@@ -160,10 +171,15 @@
       const duration = r.duration === 'half' ? 'Meio dia' : 'Dia inteiro';
       let title, sub, value, status;
       const countedAsOurs = D.familyRecord(r)&&(mode==='ours'||(mode==='others'&&D.hasWorker(r,'Eros')));
-      if (countedAsOurs) {
+      if(r.workType==='service'&&D.familyRecord(r)){
+        title=r.serviceType||'Serviço da família';
+        const deals=D.participantDeals(r).map(d=>`${d.name}: ${D.formatNumber(D.workerDayUnits(r,d.name))} d · ${d.settlement==='exchange'?`${D.formatNumber(d.exchangeDays??D.workerDayUnits(r,d.name))} d devolvido`:d.settlement==='none'?'sem pagamento':`${d.paid?'pago':'a pagar'} ${brl(d.amount)}`}`).join(' · ');
+        sub=`${duration} · ${r.workers||'Equipe não informada'}${deals?` · ${deals}`:''}${r.notes?` · ${r.notes}`:''}`;
+        value=`${D.formatNumber(dayUnits(r))} d`;status='Serviço';
+      } else if (countedAsOurs) {
         const stufa = data.stufas.find(s => s.id === r.stufaId);
         title = stufa?.name || 'Nossa estufada';
-        const payInfo = D.participantDeals(r).map(d => `${d.name}: ${d.settlement === 'exchange' ? `${Number(d.exchangeDays??dayUnits(r)).toLocaleString('pt-BR')} dia(s) em troca` : d.settlement === 'none' ? 'sem pagamento' : `${d.paid ? 'pago' : 'a pagar'} ${brl(d.amount)}`}`).join(' · ');
+        const payInfo = D.participantDeals(r).map(d => `${d.name}: ${D.formatNumber(D.workerDayUnits(r,d.name))} d · ${d.settlement === 'exchange' ? `${D.formatNumber(d.exchangeDays??D.workerDayUnits(r,d.name))} d em troca` : d.settlement === 'none' ? 'sem pagamento' : `${d.paid ? 'pago' : 'a pagar'} ${brl(d.amount)}`}`).join(' · ');
         sub = `${duration} · ${r.workers || 'Equipe não informada'} · ${stufa?.ownerLabel || 'Produção própria'}${payInfo ? ` · ${payInfo}` : ''}`;
         value = stufa?.status === 'done' ? 'Concluída' : 'Em andamento'; status = stufa?.status === 'done' ? 'Concluída' : 'Aberta';
       } else if(r.mode==='tractor') {
@@ -189,17 +205,23 @@
     const open = data.stufas.filter(s => s.status === 'open');
     $('#stufa-select').innerHTML = open.map(s => `<option value="${s.id}">${esc(s.name)} · desde ${shortDate(s.startDate)}</option>`).join('') + '<option value="__new">＋ Começar estufada…</option>';
     $('#own-stufa-select').innerHTML='<option value="">Não vincular</option><option value="__new">＋ Começar nova estufada</option>'+open.map(s=>`<option value="${s.id}">${esc(s.name)} · desde ${shortDate(s.startDate)}</option>`).join('');
+    const serviceType=$('#service-type-select');if(serviceType){const savedType=data.records.find(r=>r.id===editingId)?.serviceType;const choices=unique([...data.serviceTypes,...(savedType?[savedType]:[])]);serviceType.innerHTML=choices.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('')||'<option value="Desbrota">Desbrota</option>';}
   }
 
   function paymentRow(name, previous = {}) {
     const row = document.createElement('div'); row.className = 'participant-row'; row.dataset.workerName = name;
-    const defaultAmount = $('#record-form').elements.duration.value === 'half' ? 200 : 400;
-    row.innerHTML = `<strong class="participant-name">${esc(name)}</strong><select name="participantSettlement" aria-label="Acerto de ${esc(name)}"><option value="cash">Dinheiro</option><option value="exchange">Troca</option><option value="none">Sem pagamento</option></select><input class="participant-amount" name="participantAmount" type="number" min="0" step="0.01" value="${previous.amount ?? defaultAmount}" aria-label="Valor devido a ${esc(name)}"><label class="exchange-days-wrap hidden">Crédito de troca<input class="exchange-days" name="participantExchangeDays" type="number" min="0" step="0.5" value="${previous.exchangeDays ?? dayUnits({duration:$('#record-form').elements.duration.value})}" aria-label="Crédito de troca em dias"></label><label class="paid-check"><input name="participantPaid" type="checkbox" ${previous.paid ? 'checked' : ''}> Pago</label><button type="button" class="remove-participant" aria-label="Desmarcar ${esc(name)}">×</button>`;
-    const settlement = row.querySelector('[name="participantSettlement"]'); const amount = row.querySelector('[name="participantAmount"]'); const exchangeDays=row.querySelector('[name="participantExchangeDays"]'); amount.dataset.defaulted=previous.amountDefaulted===true||previous.amount===undefined?'true':'false';exchangeDays.dataset.defaulted=previous.exchangeDaysDefaulted===true||previous.exchangeDays===undefined?'true':'false';
-    const normalized=name.toLocaleLowerCase('pt-BR');const familyEntry=isFamilyEntryInForm();const noPayment=familyEntry&&['eros','pai','ivonei','silvani'].includes(normalized);const isPabloExchange=familyEntry&&normalized==='pablo';
+    const defaultDays=Number(previous.workDays??previous.days??dayUnits({duration:$('#record-form').elements.duration.value}));
+    const defaultAmount=Math.round(defaultDays*400*100)/100;
+    row.innerHTML = `<strong class="participant-name">${esc(name)}</strong><label class="participant-days-wrap">Dias<input class="participant-work-days" name="participantWorkDays" type="number" min="0.5" max="${dayUnits({duration:$('#record-form').elements.duration.value})}" step="0.5" value="${defaultDays}" aria-label="Dias trabalhados por ${esc(name)}"></label><select name="participantSettlement" aria-label="Acerto de ${esc(name)}"><option value="cash">Dinheiro</option><option value="exchange">Troca</option><option value="none">Sem pagamento</option></select><input class="participant-amount" name="participantAmount" type="number" min="0" step="0.01" value="${previous.amount ?? defaultAmount}" aria-label="Valor devido a ${esc(name)}"><label class="exchange-days-wrap hidden">Dias devolvidos<input class="exchange-days" name="participantExchangeDays" type="number" min="0" max="${defaultDays}" step="0.5" value="${previous.exchangeDays ?? defaultDays}" aria-label="Dias devolvidos por ${esc(name)}"></label><label class="paid-check"><input name="participantPaid" type="checkbox" ${previous.paid ? 'checked' : ''}> Pago</label><button type="button" class="remove-participant" aria-label="Desmarcar ${esc(name)}">×</button>`;
+    const settlement = row.querySelector('[name="participantSettlement"]'); const amount = row.querySelector('[name="participantAmount"]'); const workDays=row.querySelector('[name="participantWorkDays"]'); const exchangeDays=row.querySelector('[name="participantExchangeDays"]');
+    amount.dataset.defaulted=previous.amountDefaulted===true||previous.amount===undefined?'true':'false';exchangeDays.dataset.defaulted=previous.exchangeDaysDefaulted===true||previous.exchangeDays===undefined?'true':'false';workDays.dataset.defaulted=previous.workDaysDefaulted===true||(previous.workDays===undefined&&previous.days===undefined)?'true':'false';
+    const normalized=workerKey(name);const familyEntry=isFamilyEntryInForm();const noPayment=familyEntry&&['eros','pai','ivonei','silvani'].includes(normalized);const currentBalance=exchangeLedger().find(item=>workerKey(item.name)===normalized)?.balance||0;const isPabloExchange=familyEntry&&normalized==='pablo';
     if(noPayment){row.classList.add('no-payment-row');row.querySelector('.paid-check').classList.add('hidden');row.querySelector('.participant-amount').classList.add('hidden');}
-    settlement.value=noPayment?'none':isPabloExchange?'exchange':(previous.settlement||'cash');settlement.disabled=noPayment||isPabloExchange;
+    settlement.value=noPayment?'none':previous.settlement||(isPabloExchange||currentBalance>0?'exchange':'cash');settlement.disabled=noPayment;
     settlement.addEventListener('change',()=>{amount.disabled=noPayment||settlement.value!=='cash';amount.classList.toggle('hidden',noPayment||settlement.value!=='cash');row.querySelector('.paid-check').classList.toggle('hidden',noPayment||settlement.value!=='cash');row.querySelector('.exchange-days-wrap').classList.toggle('hidden',settlement.value!=='exchange');row.classList.toggle('exchange-row',settlement.value==='exchange');});
+    workDays.addEventListener('input',()=>{workDays.dataset.defaulted='false';const days=Number(workDays.value)||0;exchangeDays.max=String(days);if(amount.dataset.defaulted==='true')amount.value=String(Math.round(days*400*100)/100);if(exchangeDays.dataset.defaulted==='true')exchangeDays.value=String(days);});
+    amount.addEventListener('input',()=>amount.dataset.defaulted='false');
+    exchangeDays.addEventListener('input',()=>exchangeDays.dataset.defaulted='false');
     row.querySelector('.remove-participant').addEventListener('click',()=>{const check=$$('#worker-checklist input[type="checkbox"]').find(input=>input.value===name);if(check)check.checked=false;row.remove();});
     $('#participant-rows').append(row);
     settlement.dispatchEvent(new Event('change'));
@@ -207,6 +229,9 @@
   function isFamilyEntryInForm(){return mode==='ours'||(mode==='others'&&Boolean($('#own-stufa-select')?.value));}
   function syncFamilyFields(){
     const linked=mode==='others'&&Boolean($('#own-stufa-select').value);const family=mode==='ours'||linked;
+    const serviceEntry=mode==='ours'&&$('#record-form').elements.workType.value==='service';
+    $('#work-type-label').classList.toggle('hidden',mode!=='ours');
+    $('#service-type-label').classList.toggle('hidden',!serviceEntry);
     $('#destination-label').classList.toggle('hidden',mode!=='others'||linked);
     $('#kind-label').classList.toggle('hidden',mode!=='others'||linked);
     $('#amount-label').classList.toggle('hidden',mode!=='others'||linked||$('#record-form').elements.settlement.value!=='cash');
@@ -215,15 +240,16 @@
     $('#counterparty-label').classList.toggle('hidden',mode!=='others'||linked||$('#record-form').elements.settlement.value!=='exchange');
     $('#exchange-days-label').classList.toggle('hidden',mode!=='others'||linked||$('#record-form').elements.settlement.value!=='exchange');
     $('#own-finish-label').classList.toggle('hidden',!linked);
-    $('#owner-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new');
-    $('#crop-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new');
-    $('#size-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new');
+    $('#owner-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new'||serviceEntry);
+    $('#crop-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new'||serviceEntry);
+    $('#size-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new'||serviceEntry);
+    $('#stufa-label').classList.toggle('hidden',mode!=='ours'||serviceEntry);
     $('#participant-list .payments-title').classList.toggle('hidden',!family);
-    $('#participant-list .helper-text').textContent=family?'Ajuste o acerto de cada camarada. Eros, Pai/Ivonei e Silvani não recebem; Pablo compensa a troca automaticamente.':'Equipe apenas informativa: sem pagamento individual neste registro.';
+    $('#participant-list .helper-text').textContent=family?'Informe os dias de cada camarada. Pablo e quem tem saldo começam em “Troca”; confira se esse trabalho realmente devolveu dias.':'Equipe apenas informativa: sem pagamento individual neste registro.';
   }
   function refreshParticipantRows(){
     const selected=$$('#worker-checklist input:checked').map(box=>box.value);
-    $$('.participant-row').forEach(row=>participantDrafts.set(workerKey(row.dataset.workerName),{settlement:row.querySelector('[name="participantSettlement"]').value,amount:row.querySelector('[name="participantAmount"]').value,amountDefaulted:row.querySelector('[name="participantAmount"]').dataset.defaulted==='true',exchangeDays:row.querySelector('[name="participantExchangeDays"]').value,exchangeDaysDefaulted:row.querySelector('[name="participantExchangeDays"]').dataset.defaulted==='true',paid:row.querySelector('[name="participantPaid"]').checked}));
+    $$('.participant-row').forEach(row=>participantDrafts.set(workerKey(row.dataset.workerName),{settlement:row.querySelector('[name="participantSettlement"]').value,workDays:Number(row.querySelector('[name="participantWorkDays"]').value),workDaysDefaulted:row.querySelector('[name="participantWorkDays"]').dataset.defaulted==='true',amount:row.querySelector('[name="participantAmount"]').value,amountDefaulted:row.querySelector('[name="participantAmount"]').dataset.defaulted==='true',exchangeDays:row.querySelector('[name="participantExchangeDays"]').value,exchangeDaysDefaulted:row.querySelector('[name="participantExchangeDays"]').dataset.defaulted==='true',paid:row.querySelector('[name="participantPaid"]').checked}));
     $('#participant-rows').innerHTML='';if(isFamilyEntryInForm())selected.forEach(name=>paymentRow(name,participantDrafts.get(workerKey(name))||{}));syncFamilyFields();
   }
   function renderWorkerChecklist(selected = []) {
@@ -241,10 +267,11 @@
   function openRecord(date = selectedDate, record = null) {
     const dialog = $('#record-dialog');
     const form = $('#record-form');
-    if(record){mode=record.mode;$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));const label=mode==='others'?'Para outras pessoas':mode==='ours'?'Nossa colheita':'Trator do Pablo';$('#crumb-view').textContent=label;$('#page-title').textContent=label;}
+    if(!record&&activeView==='services')mode='ours';
+    if(record){mode=record.mode;if(activeView==='calendar'||activeView==='services'){$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));const label=mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo';$('#crumb-view').textContent=label;$('#page-title').textContent=activeView==='services'?'Serviços da família':label;}}
     editingId = record?.id || null;participantDrafts=new Map();
-    form.reset(); form.elements.date.value = date; form.elements.duration.value = 'full';form.elements.exchangeDays.value=1;form.elements.exchangeDays.dataset.defaulted='true';
-    $('#dialog-title').textContent = record ? 'Editar registro' : mode==='tractor' ? 'Registrar empréstimo do trator' : mode === 'ours' ? 'Registrar dia de colheita' : 'Registrar trabalho';
+    form.reset(); form.elements.date.value = date; form.elements.duration.value = 'full';form.elements.exchangeDays.value=1;form.elements.exchangeDays.dataset.defaulted='true';form.elements.workType.value=record?.workType||(activeView==='services'?'service':'harvest');
+    $('#dialog-title').textContent = record ? 'Editar registro' : mode==='tractor' ? 'Registrar empréstimo do trator' : mode === 'ours' ? (form.elements.workType.value==='service'?'Registrar serviço da família':'Registrar dia de colheita') : 'Registrar trabalho';
     $('#destination-label').classList.toggle('hidden', mode === 'ours');
     $('#stufa-label').classList.toggle('hidden', mode !== 'ours');
     $('#own-link-label').classList.toggle('hidden', mode !== 'others');
@@ -268,13 +295,15 @@
     if(record&&D.thirdPartyRecord(record)&&selectedWorkers.length===0&&record.teamConfirmed!==true)selectedWorkers.push('Eros');
     renderWorkerChecklist(selectedWorkers);
     $('#crop-label').classList.add('hidden'); $('#size-label').classList.add('hidden'); $('#owner-label').classList.add('hidden');
-    if (mode === 'ours' && !record && !data.stufas.some(s => s.status === 'open')) { dialog.close(); openStufa(date); return; }
+    if (mode === 'ours' && !record && form.elements.workType.value==='harvest' && !data.stufas.some(s => s.status === 'open')) { dialog.close(); openStufa(date); return; }
     renderPickers();
     if (record) {
       form.elements.date.value=record.date; form.elements.duration.value=record.duration; form.elements.notes.value=record.notes||'';
+      form.elements.workType.value=record.workType||'harvest';
+      if(record.serviceType){const serviceSelect=form.elements.serviceType;if(![...serviceSelect.options].some(option=>option.value===record.serviceType))serviceSelect.insertAdjacentHTML('beforeend',`<option value="${esc(record.serviceType)}">${esc(record.serviceType)}</option>`);serviceSelect.value=record.serviceType;}
       if(record.mode==='others') { form.elements.destination.value=record.destination; form.elements.settlement.value=record.settlement; form.elements.amount.value=record.amount||''; form.elements.paid.value=record.paid?'yes':'no'; form.elements.stufasDone.value=record.stufasDone||0;form.elements.counterparty.value=record.counterparty||record.destination||data.people.workers[0]||'';form.elements.exchangeDays.value=record.exchangeDays??dayUnits(record);form.elements.exchangeDays.dataset.defaulted=record.exchangeDays===undefined?'true':'false';form.elements.ownStufaId.value=D.familyRecord(record)&&record.mode==='others'?record.stufaId:'';const linkedStufa=data.stufas.find(s=>s.id===record.stufaId);if(linkedStufa&&D.familyRecord(record)&&record.mode==='others'&&!$(`#own-stufa-select option[value="${record.stufaId}"]`))$('#own-stufa-select').insertAdjacentHTML('beforeend',`<option value="${linkedStufa.id}">${esc(linkedStufa.name)} · ${linkedStufa.status==='done'?'concluída':'em andamento'}</option>`);form.elements.ownStufaFinish.value=linkedStufa?.status||'open';$('#own-finish-label').classList.toggle('hidden',!(D.familyRecord(record)&&record.mode==='others')); }
       if(record.mode==='tractor')form.elements.duration.value=record.duration;
-      else if(record.mode==='ours') { const stufa=data.stufas.find(s=>s.id===record.stufaId);if(stufa&&!$(`#stufa-select option[value="${record.stufaId}"]`))$('#stufa-select').insertAdjacentHTML('afterbegin',`<option value="${stufa.id}">${esc(stufa.name)} · ${stufa.status==='done'?'concluída':'em andamento'}</option>`);form.elements.stufaId.value=record.stufaId; }
+      else if(record.mode==='ours'&&record.workType!=='service') { const stufa=data.stufas.find(s=>s.id===record.stufaId);if(stufa&&!$(`#stufa-select option[value="${record.stufaId}"]`))$('#stufa-select').insertAdjacentHTML('afterbegin',`<option value="${stufa.id}">${esc(stufa.name)} · ${stufa.status==='done'?'concluída':'em andamento'}</option>`);form.elements.stufaId.value=record.stufaId; }
       if(D.familyRecord(record)){const deals=D.participantDeals(record);$('#participant-rows').innerHTML='';deals.forEach(d=>{participantDrafts.set(workerKey(d.name),d);paymentRow(d.name,d);});}
       if(record.mode==='others'){const trade=record.settlement==='exchange',none=record.settlement==='none';$('#counterparty-label').classList.toggle('hidden',!trade);$('#exchange-days-label').classList.toggle('hidden',!trade);$('#amount-label').classList.toggle('hidden',trade||none);}
     }
@@ -296,22 +325,28 @@
   }
 
   function workerProfileMarkup(name){
-    const personKey=n=>workerKey(n);const entries=workerHistory(name);const dayTotal=entries.reduce((sum,r)=>sum+dayUnits(r),0);const ownStufas=unique(entries.filter(D.familyRecord).map(r=>r.stufaId).filter(Boolean));
+    const personKey=n=>workerKey(n);const entries=workerHistory(name);const dayTotal=entries.reduce((sum,r)=>sum+(D.familyRecord(r)?D.workerDayUnits(r,name):dayUnits(r)),0);const ownStufas=unique(entries.filter(r=>D.familyRecord(r)&&r.workType!=='service').map(r=>r.stufaId).filter(Boolean));
     const rows=entries.map(r=>{
       const deal=D.familyRecord(r)?D.participantDeals(r).find(d=>personKey(d.name)===personKey(name)):null;
       const stufa=data.stufas.find(s=>s.id===r.stufaId);
-      const context=r.mode==='tractor'?'Trator · Pablo':D.familyRecord(r)?`${stufa?.name||'Nossa estufada'} · ${stufa?.ownerLabel||''}`:r.destination||'Trabalho';
+      const context=r.mode==='tractor'?'Trator · Pablo':D.familyRecord(r)?r.workType==='service'?(r.serviceType||'Serviço da família'):`${stufa?.name||'Nossa estufada'} · ${stufa?.ownerLabel||''}`:r.destination||'Trabalho';
       const detail=D.thirdPartyRecord(r)&&Number(r.stufasDone||0)?` · ${D.formatNumber(r.stufasDone)} estufada(s) concluída(s)`:'';
-      const pay=D.thirdPartyRecord(r)?'Informativo':r.mode==='tractor'?'—':deal?deal.settlement==='exchange'?`Troca · ${D.formatNumber(deal.exchangeDays??dayUnits(r))} dia(s)`:deal.settlement==='none'?'Sem pagamento':deal.paid?'Pago':`Pendente ${brl(deal.amount)}`:'Sem acerto individual';
+      const pay=D.thirdPartyRecord(r)?'Informativo':r.mode==='tractor'?'—':deal?deal.settlement==='exchange'?`Troca · ${D.formatNumber(deal.exchangeDays??D.workerDayUnits(r,name))} dia(s) devolvido(s)`:deal.settlement==='none'?'Sem pagamento':deal.paid?'Pago':`Pendente ${brl(deal.amount)}`:'Sem acerto individual';
       const canToggle=D.familyRecord(r)&&deal?.settlement==='cash';
-      return `<tr><td>${shortDate(r.date)}</td><td>${esc(context+detail)}</td><td>${r.duration==='half'?'Meio dia':'Dia inteiro'}</td><td>${esc(stufa?.size||'—')}</td><td>${esc(pay)}</td><td>${canToggle?`<button class="quick-paid ${deal.paid?'is-paid':''}" data-profile-toggle="${r.id}" data-worker="${esc(name)}">${deal.paid?'Marcar pendente':'Marcar pago'}</button>`:''}<button class="profile-edit" data-profile-edit="${r.id}" aria-label="Editar registro">${icon('pencil',14)}</button></td></tr>`;
+      return `<tr><td>${shortDate(r.date)}</td><td>${esc(context+detail)}</td><td>${D.formatNumber(D.familyRecord(r)?D.workerDayUnits(r,name):dayUnits(r))} d</td><td>${esc(stufa?.size||'—')}</td><td>${esc(pay)}</td><td>${canToggle?`<button class="quick-paid ${deal.paid?'is-paid':''}" data-profile-toggle="${r.id}" data-worker="${esc(name)}">${deal.paid?'Marcar pendente':'Marcar pago'}</button>`:''}<button class="profile-edit" data-profile-edit="${r.id}" aria-label="Editar registro">${icon('pencil',14)}</button></td></tr>`;
     }).join('');
-    return `<details class="worker-profile"><summary><span><strong>${esc(name)}</strong><small>${entries.length} registros · ${D.formatNumber(dayTotal)} dias · ${ownStufas.length} estufadas nossas</small></span><span class="profile-chevron">⌄</span></summary><div class="profile-history">${entries.length?`<div class="profile-table-wrap"><table class="mini-table"><thead><tr><th>Data</th><th>Serviço / estufada</th><th>Período</th><th>Estufa</th><th>Pagamento</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="dialog-copy">Ainda não há dias registrados para esta pessoa.</p>'}</div></details>`;
+    return `<details class="worker-profile"><summary><span><strong>${esc(name)}</strong><small>${entries.length} registros · ${D.formatNumber(dayTotal)} dias individuais · ${ownStufas.length} estufadas nossas</small></span><span class="profile-chevron">⌄</span></summary><div class="profile-history">${entries.length?`<div class="profile-table-wrap"><table class="mini-table"><thead><tr><th>Data</th><th>Serviço / estufada</th><th>Dias</th><th>Estufa</th><th>Pagamento ou troca</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="dialog-copy">Ainda não há dias registrados para esta pessoa.</p>'}</div></details>`;
   }
 
   function renderAltView() {
-    const stats=$('#stats-view'),people=$('#people-view');
-    if(activeView==='stats'){
+    const stats=$('#stats-view'),people=$('#people-view'),exchanges=$('#exchanges-view');
+    if(activeView==='exchanges'){
+      const ledger=exchangeLedger();
+      const received=ledger.reduce((sum,item)=>sum+item.received,0),repaid=ledger.reduce((sum,item)=>sum+item.repaid,0),balance=ledger.reduce((sum,item)=>sum+item.balance,0);
+      const detail=ledger.length?ledger.map(item=>`<details class="trade-details" open><summary>${esc(item.name)} · ${D.formatNumber(item.balance)} dia(s) de saldo</summary><div class="trade-events">${item.items.map(event=>`<button data-trade-record="${event.record.id}"><span>${shortDate(event.date)} · ${event.type} · ${esc(event.service||'Trabalho')}</span><strong>${event.type==='A receber'?'+':'−'}${D.formatNumber(event.days)} d</strong></button>`).join('')||'<p class="dialog-copy">Ainda sem movimentações.</p>'}</div></details>`).join(''):'<p class="dialog-copy">As trocas aparecerão aqui. Registre o serviço feito para gerar crédito e marque “Troca” no trabalho da família para lançar a devolução.</p>';
+      exchanges.innerHTML=`<div class="section-heading"><div><h3>Trocas de dias</h3><p>Créditos e devoluções ficam separados dos registros de colheita.</p></div></div><div class="stats-row exchange-summary">${[['Saldo líquido',`${D.formatNumber(balance)} d`],['Dias recebidos em troca',`${D.formatNumber(received)} d`],['Dias devolvidos',`${D.formatNumber(repaid)} d`]].map(([label,value])=>`<article class="stat-card"><span class="stat-label">${label}</span><strong>${value}</strong></article>`).join('')}</div><div class="stats-detail"><h3>Movimentação por pessoa</h3><p class="dialog-copy">Saldo positivo: a pessoa ainda deve dias para vocês. Saldo negativo: vocês ainda devem dias a ela.</p>${detail}</div>`;
+      $$('[data-trade-record]').forEach(button=>button.addEventListener('click',()=>{const record=data.records.find(item=>item.id===button.dataset.tradeRecord);if(record)openRecord(record.date,record);}));
+    }else if(activeView==='stats'){
       const year=D.seasonStartYear(new Date());
       const records=currentSeasonRecords();
       const jobs=records.filter(D.thirdPartyRecord);
@@ -337,32 +372,37 @@
       const openStufas=stufas.filter(s=>s.status==='open');
       stats.innerHTML=`<div class="section-heading"><div><h3>Resumo da safra ${year} / ${year+1}</h3><p>Dias de serviço, dias que você trabalhou e estufadas usam contagens diferentes.</p></div></div><div class="stats-row">${[['Dias que trabalhei para patrões',D.formatNumber(personalDays)],['Dias trabalhados por Eros (total)',D.formatNumber(totalPersonalDays)],['Dias de serviço para patrões',D.formatNumber(serviceDays)],['Estufadas para patrões',D.formatNumber(externalStufas)],['Dias na produção da família',D.formatNumber(ownDays)],['Estufadas da família',stufas.filter(s=>s.status==='done').length],['Dias emprestados do trator',D.formatNumber(tractorDays)]].map(([label,value])=>`<article class="stat-card"><span class="stat-label">${label}</span><strong>${value}</strong></article>`).join('')}</div><div class="stats-detail"><h3>Trabalho e estufadas por patrão</h3>${employerRows?`<table class="mini-table"><thead><tr><th>Patrão</th><th>Dias que trabalhei</th><th>Dias de serviço</th><th>Estufadas</th><th>Recebido</th><th>A receber</th></tr></thead><tbody>${employerRows}</tbody></table>`:'<p class="dialog-copy">Os totais por patrão aparecem após os primeiros registros.</p>'}</div><div class="stats-detail"><h3>Pagamentos e trocas</h3><table class="mini-table"><tbody><tr><th>Recebido de patrões</th><td class="ok">${brl(received)}</td></tr><tr><th>A receber de patrões</th><td class="warn">${brl(pending)}</td></tr><tr><th>A pagar aos camaradas</th><td class="warn">${brl(ownDue)}</td></tr></tbody></table>${exchangeHtml}</div><div class="stats-detail"><h3>Estufadas em andamento</h3>${openStufas.length?openStufas.map(s=>`<div class="record-card"><div class="record-marker ours"></div><div class="record-main"><strong>${esc(s.name)}</strong><small>Iniciada em ${fmtDate(s.startDate)} · ${esc(s.ownerLabel)} · ${esc(s.size||'Tamanho não informado')}</small></div><button class="secondary-button" data-finish="${s.id}">Concluir</button></div>`).join(''):'<p class="dialog-copy">Nenhuma estufada aberta no momento.</p>'}</div><div class="stats-detail"><h3>Dias de trabalho por pessoa</h3>${peopleRows?`<table class="mini-table"><thead><tr><th>Pessoa</th><th>Dias equivalentes</th></tr></thead><tbody>${peopleRows}</tbody></table>`:'<p class="dialog-copy">Os totais aparecem conforme os registros forem lançados.</p>'}</div>`;
       $$('[data-finish]').forEach(button=>button.onclick=async()=>{const stufa=data.stufas.find(item=>item.id===button.dataset.finish);if(stufa){stufa.status='done';stufa.endDate=todayISO();await persist();render();showToast(`${stufa.name} concluída`);}});
-    }else{
+    }else if(activeView==='people'){
       const groups=[['employers','Patrões e contratantes'],['workers','Camaradas e trabalhadores'],['buyers','Compradores']];
       const seen=D.workerNames({workers:data.records.flatMap(D.workerNames)}).map(n=>workerKey(n)==='ivonei'?'Ivonei':n);
       const ledger=exchangeLedger();
       if(data.records.some(r=>r.mode==='tractor')&&!ledger.some(item=>workerKey(item.name)==='pablo'))ledger.push({name:'Pablo',received:0,repaid:0,balance:0,items:[]});
       const tradePanel=ledger.length?`<table class="mini-table"><thead><tr><th>Pessoa</th><th>Temos a receber</th><th>Devolvido</th><th>Saldo</th><th>Estufadas na relação</th><th>Trator</th></tr></thead><tbody>${ledger.map(item=>{const linkedStufas=data.records.filter(r=>D.thirdPartyRecord(r)&&[r.counterparty,r.destination].some(name=>workerKey(name)===workerKey(item.name))).reduce((sum,r)=>sum+(Number(r.stufasDone)||0),0);const tractorDays=workerKey(item.name)==='pablo'?D.sumDays(data.records.filter(r=>r.mode==='tractor')):0;return `<tr><td>${esc(item.name)}</td><td>${D.formatNumber(item.received)} d</td><td>${D.formatNumber(item.repaid)} d</td><td class="${item.balance>0?'warn':item.balance<0?'ok':''}">${D.formatNumber(item.balance)} d</td><td>${D.formatNumber(linkedStufas)}</td><td>${D.formatNumber(tractorDays)} d</td></tr>`;}).join('')}</tbody></table>${ledger.map(item=>`<details class="trade-details"><summary>${esc(item.name)} · ${D.formatNumber(item.balance)} dia(s) de saldo</summary><div class="trade-events">${item.items.map(event=>`<button data-trade-record="${event.record.id}"><span>${shortDate(event.date)} · ${event.type}</span><strong>${event.type==='A receber'?'+':'−'}${D.formatNumber(event.days)} d</strong></button>`).join('')}</div></details>`).join('')}`:'<p class="dialog-copy">As trocas aparecerão aqui com dias a receber, devolvidos e saldo individual.</p>';
-      people.innerHTML=`<div class="section-heading"><div><h3>Pessoas e vínculos</h3><p>Perfis surgem automaticamente quando alguém aparece em um registro.</p></div></div>${groups.map(([key,title])=>`<div class="people-card"><h3>${title}</h3><div class="people-list">${data.people[key].map((name,index)=>`<span class="person-pill">${esc(name)} <button data-remove-person="${key}:${index}" aria-label="Remover ${esc(name)}">×</button></span>`).join('')}</div><form class="person-form" data-add-person="${key}"><input name="name" placeholder="Adicionar nome" required><button>Adicionar</button></form></div>`).join('')}<div class="stats-detail"><h3>Trocas de dias por pessoa</h3><p class="dialog-copy">Saldo positivo significa que a pessoa ainda deve dias para vocês; saldo negativo significa que vocês devem dias.</p>${tradePanel}</div><div class="stats-detail"><h3>Histórico individual dos camaradas</h3>${seen.length?seen.map(workerProfileMarkup).join(''):'<p class="dialog-copy">Os perfis aparecem assim que os primeiros dias forem lançados.</p>'}</div>`;
+      people.innerHTML=`<div class="section-heading"><div><h3>Pessoas e vínculos</h3><p>Perfis surgem automaticamente quando alguém aparece em um registro.</p></div></div>${groups.map(([key,title])=>`<div class="people-card"><h3>${title}</h3><div class="people-list">${data.people[key].map((name,index)=>`<span class="person-pill">${esc(name)} <button data-remove-person="${key}:${index}" aria-label="Remover ${esc(name)}">×</button></span>`).join('')}</div><form class="person-form" data-add-person="${key}"><input name="name" placeholder="Adicionar nome" required><button>Adicionar</button></form></div>`).join('')}<div class="people-card"><h3>Tipos de serviço da família</h3><p class="dialog-copy">Escolha o serviço ao registrar um dia que devolve uma troca. Começa com desbrota; você pode incluir outros aqui.</p><div class="people-list">${data.serviceTypes.map((name,index)=>`<span class="person-pill">${esc(name)} <button data-remove-service="${index}" aria-label="Remover ${esc(name)}">×</button></span>`).join('')||'<span class="dialog-copy">Nenhum tipo cadastrado.</span>'}</div><form class="person-form" data-add-service><input name="name" placeholder="Ex.: Desbrota" required><button>Adicionar serviço</button></form></div><div class="stats-detail"><h3>Trocas de dias por pessoa</h3><p class="dialog-copy">Saldo positivo significa que a pessoa ainda deve dias para vocês; saldo negativo significa que vocês devem dias.</p>${tradePanel}</div><div class="stats-detail"><h3>Histórico individual dos camaradas</h3>${seen.length?seen.map(workerProfileMarkup).join(''):'<p class="dialog-copy">Os perfis aparecem assim que os primeiros dias forem lançados.</p>'}</div>`;
       $$('[data-add-person]').forEach(form=>form.addEventListener('submit',async event=>{event.preventDefault();const key=form.dataset.addPerson;const name=form.elements.name.value.trim();if(name&&!data.people[key].some(item=>item.toLowerCase()===name.toLowerCase())){data.people[key].push(name);await persist();render();showToast(`${name} adicionado`);}}));
+      $('[data-add-service]')?.addEventListener('submit',async event=>{event.preventDefault();const name=event.currentTarget.elements.name.value.trim();if(name&&!data.serviceTypes.some(item=>item.toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'))){data.serviceTypes.push(name);await persist();render();showToast(`${name} adicionado`);}});
+      $$('[data-remove-service]').forEach(button=>button.addEventListener('click',async()=>{const index=Number(button.dataset.removeService);const name=data.serviceTypes[index];if(confirm(`Remover ${name} dos tipos disponíveis? Os registros antigos serão mantidos.`)){data.serviceTypes.splice(index,1);await persist();render();}}));
       $$('[data-remove-person]').forEach(button=>button.addEventListener('click',async()=>{const[key,index]=button.dataset.removePerson.split(':');const name=data.people[key][index];if(confirm(`Remover ${name} da lista? Os registros existentes serão mantidos.`)){data.people[key].splice(Number(index),1);await persist();render();}}));
-      $$('[data-profile-toggle]').forEach(button=>button.addEventListener('click',async()=>{const record=data.records.find(item=>item.id===button.dataset.profileToggle);if(!record)return;record.workerDeals=D.participantDeals(record).map(({amountDefaulted,exchangeDaysDefaulted,...deal})=>deal);const deal=record.workerDeals.find(item=>workerKey(item.name)===workerKey(button.dataset.worker));if(deal){deal.paid=!deal.paid;await persist();render();}}));
+      $$('[data-profile-toggle]').forEach(button=>button.addEventListener('click',async()=>{const record=data.records.find(item=>item.id===button.dataset.profileToggle);if(!record)return;record.workerDeals=D.participantDeals(record).map(deal=>({...deal}));const deal=record.workerDeals.find(item=>workerKey(item.name)===workerKey(button.dataset.worker));if(deal){deal.paid=!deal.paid;await persist();render();}}));
       $$('[data-profile-edit]').forEach(button=>button.addEventListener('click',()=>{const record=data.records.find(item=>item.id===button.dataset.profileEdit);if(record)openRecord(record.date,record);}));
       $$('[data-trade-record]').forEach(button=>button.addEventListener('click',()=>{const record=data.records.find(item=>item.id===button.dataset.tradeRecord);if(record)openRecord(record.date,record);}));
     }
   }
 
-  function changeMode(next) { mode=next;activeView='calendar';$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-view]').forEach(b=>b.classList.remove('active'));$('#calendar-view').classList.remove('hidden');$('.below-calendar').classList.remove('hidden');$('#summary-cards').classList.remove('hidden');$('#stats-view').classList.add('hidden');$('#people-view').classList.add('hidden');const heading=mode==='others'?'Para outras pessoas':mode==='ours'?'Nossa colheita':'Trator do Pablo';$('#crumb-view').textContent=heading;$('#page-title').textContent=heading;$('#page-subtitle').textContent=mode==='others'?'Dias, pessoas, pagamentos e trocas de serviço.':mode==='ours'?'Acompanhe estufadas, equipes, pagamentos e trocas.':'Anote os dias em que emprestamos o trator para o Pablo.';render(); }
+  function changeMode(next) { mode=next;activeView='calendar';$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-view]').forEach(b=>b.classList.remove('active'));$('#calendar-view').classList.remove('hidden');$('.below-calendar').classList.remove('hidden');$('#summary-cards').classList.remove('hidden');$('#stats-view').classList.add('hidden');$('#people-view').classList.add('hidden');$('#exchanges-view').classList.add('hidden');$('.page-heading .primary-button').classList.remove('hidden');const heading=mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo';$('#crumb-view').textContent=heading;$('#page-title').textContent=heading;$('#page-subtitle').textContent=mode==='others'?'Acompanhe colheitas, dias de trabalho e pagamentos para terceiros.':mode==='ours'?'Acompanhe estufadas, equipe e acertos individuais.':'Anote os dias em que emprestamos o trator para o Pablo.';render(); }
   function changeView(next) {
     activeView = next;
-    const calendar = next === 'calendar';
+    if(next==='services')mode='ours';
+    const calendar = next === 'calendar'||next==='services';
     $('#calendar-view').classList.toggle('hidden', !calendar); $('.below-calendar').classList.toggle('hidden', !calendar); $('#summary-cards').classList.toggle('hidden', !calendar);
-    $('#stats-view').classList.toggle('hidden', next !== 'stats'); $('#people-view').classList.toggle('hidden', next !== 'people');
-    const label = next === 'calendar' ? (mode==='others'?'Para outras pessoas':mode==='ours'?'Nossa colheita':'Trator do Pablo') : next === 'stats' ? 'Estatísticas' : 'Pessoas';
+    $('.page-heading .primary-button').classList.toggle('hidden',!calendar);
+    $('#stats-view').classList.toggle('hidden', next !== 'stats'); $('#people-view').classList.toggle('hidden', next !== 'people');$('#exchanges-view').classList.toggle('hidden',next!=='exchanges');
+    $$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+    const label = next === 'calendar' ? (mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo') : next === 'services' ? 'Serviços da família' : next === 'exchanges' ? 'Trocas de dias' : next === 'stats' ? 'Estatísticas' : 'Pessoas';
     $('#crumb-view').textContent = label; $('#page-title').textContent = label;
-    $('#page-subtitle').textContent = next === 'calendar' ? (mode==='tractor'?'Anote os dias em que emprestamos o trator para o Pablo.':'Organize os dias de trabalho e acompanhe as estufadas.') : next === 'stats' ? 'Acompanhe os números importantes da safra.' : 'Gerencie patrões, camaradas e compradores.';
+    $('#page-subtitle').textContent = next === 'calendar' ? (mode==='tractor'?'Anote os dias em que emprestamos o trator para o Pablo.':'Organize as colheitas e acompanhe as estufadas.') : next === 'services' ? 'Registre desbrota e outros trabalhos da família separadamente das colheitas.' : next === 'exchanges' ? 'Veja os créditos, os serviços de devolução e o saldo de cada pessoa.' : next === 'stats' ? 'Acompanhe os números importantes da safra.' : 'Gerencie pessoas, pagamentos e tipos de serviço.';
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === next));
-    renderAltView();
+    render();
   }
 
   function setMobileMenuOpen(open, returnFocus = false) {
@@ -380,7 +420,7 @@
   function hydrateIcons() {
     $('[data-view="calendar"] .nav-item span, .nav-item[data-view="calendar"] span')?.replaceChildren();
     const targets = [
-      ['.nav-item[data-mode="others"] span','arrow-up-right'], ['.nav-item[data-mode="ours"] span','sprout'], ['.nav-item[data-mode="tractor"] span','tractor'], ['.nav-item[data-view="stats"] span','chart-no-axes-column-increasing'], ['.nav-item[data-view="people"] span','users-round'],
+      ['.nav-item[data-mode="others"] span','arrow-up-right'], ['.nav-item[data-mode="ours"] span','sprout'], ['.nav-item[data-mode="tractor"] span','tractor'], ['.nav-item[data-view="services"] span','sprout'], ['.nav-item[data-view="exchanges"] span','users-round'], ['.nav-item[data-view="stats"] span','chart-no-axes-column-increasing'], ['.nav-item[data-view="people"] span','users-round'],
       ['#backup-top','arrow-up-from-line'], ['#backup-open','cloud-download'], ['.top-actions .icon-button[title="Ajuda"]','circle-help'],
       ['.mode-tab[data-mode="others"] .mode-icon','arrow-up-right'], ['.mode-tab[data-mode="ours"] .mode-icon','sprout'],
       ['#prev-month','chevron-left'], ['#next-month','chevron-right'], ['.page-heading .primary-button span','plus']
@@ -406,6 +446,7 @@
   $$('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => changeView(b.dataset.view)));
   $('#add-record').onclick = () => openRecord(selectedDate);
   $('#add-day-record').onclick = () => openRecord(selectedDate);
+  $('#record-form').elements.workType.addEventListener('change',syncFamilyFields);
   $('#record-form').elements.settlement.addEventListener('change', e => {
     const trade = e.target.value === 'exchange'; const none = e.target.value === 'none';
     $('#counterparty-label').classList.toggle('hidden', !trade); $('#exchange-days-label').classList.toggle('hidden',!trade); $('#amount-label').classList.toggle('hidden', trade || none);
@@ -415,8 +456,8 @@
   $('#add-participant').addEventListener('click', async () => { const n=prompt('Nome do camarada:')?.trim();if(!n)return;let savedName=data.people.workers.find(x=>x.toLowerCase()===n.toLowerCase());if(!savedName){data.people.workers.push(n);savedName=n;}renderPickers();const selected=$$('#worker-checklist input:checked').map(box=>box.value);const wasSelected=selected.includes(savedName);if(!wasSelected)selected.push(savedName);renderWorkerChecklist(selected);if(isFamilyEntryInForm()&&!wasSelected)paymentRow(savedName,participantDrafts.get(workerKey(savedName))||{});await persist();$('#worker-search').dispatchEvent(new Event('input')); });
   $('#worker-search').addEventListener('input', e => { const q=e.target.value.trim().toLocaleLowerCase('pt-BR'); $$('#worker-checklist .worker-check').forEach(row=>row.classList.toggle('hidden',!row.textContent.toLocaleLowerCase('pt-BR').includes(q))); });
   $('#record-form').elements.duration.addEventListener('change', e => {
-    $$('.participant-amount').forEach(input => { if (!input.value || input.dataset.defaulted === 'true') { input.value = e.target.value === 'half' ? 200 : 400; input.dataset.defaulted = 'true'; } });
-    $$('.exchange-days').forEach(input=>{if(input.dataset.defaulted==='true')input.value=dayUnits({duration:e.target.value});});
+    const defaultDays=dayUnits({duration:e.target.value});
+    $$('.participant-row').forEach(row=>{const days=row.querySelector('[name="participantWorkDays"]');const amount=row.querySelector('[name="participantAmount"]');const exchange=row.querySelector('[name="participantExchangeDays"]');days.max=defaultDays;if(days.dataset.defaulted==='true')days.value=defaultDays;exchange.max=String(Number(days.value)||defaultDays);if(amount.dataset.defaulted==='true')amount.value=defaultDays*400;if(exchange.dataset.defaulted==='true')exchange.value=Number(days.value)||defaultDays;});
     const mainExchange=$('#record-form').elements.exchangeDays;if(mainExchange.dataset.defaulted==='true')mainExchange.value=dayUnits({duration:e.target.value});
   });
   $('#record-form').elements.destination.addEventListener('change', e => { if (e.target.value === '__new') { const n = prompt('Nome do patrão ou contratante:'); if (n?.trim()) data.people.employers.push(n.trim()); renderPickers(); $('#destination-select').value = n?.trim() || data.people.employers[0]; } });
@@ -426,14 +467,19 @@
   $('#delete-record').addEventListener('click',()=>{if(editingId)removeRecord(editingId);});
   $('#record-form').addEventListener('submit', async e => {
     e.preventDefault(); const f = e.currentTarget; const duration = f.elements.duration.value; const ownTarget=mode==='others'?f.elements.ownStufaId.value:'';const familyEntry=isFamilyEntryInForm();const workerNames = $$('#worker-checklist input:checked').map(box=>box.value); workerNames.forEach(n=>{ if(!data.people.workers.includes(n)) data.people.workers.push(n); });
-    const workerDeals = familyEntry ? $$('.participant-row',f).map(row=>({name:row.dataset.workerName,settlement:row.querySelector('[name="participantSettlement"]').value,amount:row.querySelector('[name="participantAmount"]').value===''?(duration==='half'?200:400):Number(row.querySelector('[name="participantAmount"]').value),exchangeDays:row.querySelector('[name="participantExchangeDays"]').value===''?dayUnits({duration}):Number(row.querySelector('[name="participantExchangeDays"]').value),paid:row.querySelector('[name="participantPaid"]').checked})).filter(d=>d.name) : [];
+    const workerDeals = familyEntry ? $$('.participant-row',f).map(row=>{const workDayInput=row.querySelector('[name="participantWorkDays"]'),amountInput=row.querySelector('[name="participantAmount"]'),exchangeInput=row.querySelector('[name="participantExchangeDays"]');const workDays=Number(workDayInput.value);return {name:row.dataset.workerName,workDays,workDaysDefaulted:workDayInput.dataset.defaulted==='true',settlement:row.querySelector('[name="participantSettlement"]').value,amount:amountInput.value===''?workDays*400:Number(amountInput.value),amountDefaulted:amountInput.dataset.defaulted==='true',exchangeDays:exchangeInput.value===''?workDays:Number(exchangeInput.value),exchangeDaysDefaulted:exchangeInput.dataset.defaulted==='true',paid:row.querySelector('[name="participantPaid"]').checked};}).filter(d=>d.name) : [];
+    if(familyEntry&&workerDeals.some(deal=>![0.5,1].includes(deal.workDays)||deal.workDays>dayUnits({duration}))){showToast(`Cada camarada pode registrar até ${D.formatNumber(dayUnits({duration}))} dia(s) neste lançamento`);return;}
+    if(familyEntry&&workerDeals.some(deal=>!Number.isFinite(deal.amount)||deal.amount<0||!Number.isFinite(deal.exchangeDays)||deal.exchangeDays<0)){showToast('Confira os valores e dias de cada acerto');return;}
+    if(familyEntry&&workerDeals.some(deal=>deal.settlement==='exchange'&&deal.exchangeDays>deal.workDays)){showToast('Os dias devolvidos não podem passar dos dias trabalhados por essa pessoa');return;}
     workerDeals.forEach(d=>{if(!data.people.workers.includes(d.name))data.people.workers.push(d.name);});
     const allWorkerNames = workerNames;
     const date=f.elements.date.value;
     if(!date){showToast('Informe uma data válida');return;}
-    let stufaId=mode==='ours'?f.elements.stufaId.value:(ownTarget&&ownTarget!=='__new'?ownTarget:'');
+    const workType=mode==='ours'?f.elements.workType.value:(ownTarget&&ownTarget!=='__new'?'harvest':'harvest');
+    const serviceType=workType==='service'?String(f.elements.serviceType.value||'Desbrota').trim():'';
+    let stufaId=mode==='ours'&&workType==='harvest'?f.elements.stufaId.value:(ownTarget&&ownTarget!=='__new'?ownTarget:'');
     let createdStufaByRecord=false;
-    if(mode==='ours'){
+    if(mode==='ours'&&workType==='harvest'){
       const stufa=data.stufas.find(s=>s.id===stufaId);if(!stufa){showToast('Escolha uma estufada');return;}stufa.workDates=unique([...(stufa.workDates||[]),date]).sort();
     }else if(mode==='others'&&ownTarget==='__new'){
       const owner=f.elements.owner.value;const number=data.stufas.length+1;const stufa={id:crypto.randomUUID(),name:`Estufada ${String(number).padStart(2,'0')}`,number,startDate:date,status:f.elements.ownStufaFinish.value,owner,ownerLabel:owner==='pai'?'Pro pai':owner==='me'?'Pra mim':'Meio a meio',crop:f.elements.crop.value,size:f.elements.size.value,terrain:'',workDates:[date]};data.stufas.push(stufa);stufaId=stufa.id;createdStufaByRecord=true;
@@ -442,7 +488,7 @@
     }
     const selfCounterparty=['eros','pai','ivonei','silvani'].includes(String(f.elements.counterparty.value||'').trim().toLocaleLowerCase('pt-BR'));
     const externalWork=mode==='others'&&!familyEntry;
-    const record = { id: editingId||crypto.randomUUID(), date, mode, duration, destination: externalWork ? f.elements.destination.value : mode==='tractor'?'Pablo':'', settlement: externalWork ? f.elements.settlement.value : 'none', amount: externalWork ? (f.elements.amount.value===''?(duration==='half'?200:400):Number(f.elements.amount.value)) : 0, paid: externalWork && f.elements.paid.value === 'yes', counterparty: externalWork&&f.elements.settlement.value==='exchange'&&selfCounterparty?f.elements.destination.value:externalWork?f.elements.counterparty.value:'', exchangeDays:externalWork&&f.elements.settlement.value==='exchange'?(f.elements.exchangeDays.value===''?dayUnits({duration}):Number(f.elements.exchangeDays.value)):0,stufasDone:externalWork?Number(f.elements.stufasDone.value)||0:0, workers: unique(allWorkerNames).join(', '), teamConfirmed:true, workerDeals, stufaId, alsoOurs:mode==='others'&&!!stufaId, createdStufaByRecord, notes: f.elements.notes.value.trim() };
+    const record = { id: editingId||crypto.randomUUID(), date, mode, duration, workType, serviceType, destination: externalWork ? f.elements.destination.value : mode==='tractor'?'Pablo':'', settlement: externalWork ? f.elements.settlement.value : 'none', amount: externalWork ? (f.elements.amount.value===''?(duration==='half'?200:400):Number(f.elements.amount.value)) : 0, paid: externalWork && f.elements.paid.value === 'yes', counterparty: externalWork&&f.elements.settlement.value==='exchange'&&selfCounterparty?f.elements.destination.value:externalWork?f.elements.counterparty.value:'', exchangeDays:externalWork&&f.elements.settlement.value==='exchange'?(f.elements.exchangeDays.value===''?dayUnits({duration}):Number(f.elements.exchangeDays.value)):0,stufasDone:externalWork?Number(f.elements.stufasDone.value)||0:0, workers: unique(allWorkerNames).join(', '), teamConfirmed:true, workerDeals, stufaId, alsoOurs:mode==='others'&&!!stufaId, createdStufaByRecord, notes: f.elements.notes.value.trim() };
     if (record.settlement === 'exchange') record.amount = 0;
     if(editingId){const previous=data.records.find(r=>r.id===editingId);if(previous?.stufaId&&(previous.stufaId!==record.stufaId||previous.date!==record.date)){const old=data.stufas.find(s=>s.id===previous.stufaId);const hasOther=data.records.some(r=>r.id!==editingId&&r.stufaId===previous.stufaId&&r.date===previous.date);if(old&&!hasOther)old.workDates=(old.workDates||[]).filter(d=>d!==previous.date);}if(previous?.createdStufaByRecord&&previous.stufaId!==record.stufaId&&!data.records.some(r=>r.id!==editingId&&r.stufaId===previous.stufaId))data.stufas=data.stufas.filter(s=>s.id!==previous.stufaId);const i=data.records.findIndex(r=>r.id===editingId);data.records[i]={...data.records[i],...record,id:editingId};}
     else data.records.push(record);

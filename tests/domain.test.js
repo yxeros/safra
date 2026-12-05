@@ -33,6 +33,52 @@ test('Pablo em uma equipe de terceiros não reduz a troca; meio dia na produçã
   assert.equal(pablo.balance, 0.5);
 });
 
+test('desbrota devolve somente os dias de troca marcados para cada camarada', () => {
+  const entries = [
+    externalTrade('2026-10-26', 'full', 1),
+    { id: 'service-1', date: '2026-10-27', mode: 'ours', workType: 'service', serviceType: 'Desbrota', duration: 'full', workers: 'Pablo, Rafael, Eros', workerDeals: [
+      { name: 'Pablo', settlement: 'exchange', workDays: 0.5, exchangeDays: 0.5 },
+      { name: 'Rafael', settlement: 'cash', workDays: 0.5, amount: 200 },
+      { name: 'Eros', settlement: 'none', workDays: 1 }
+    ] }
+  ];
+  const pablo = D.exchangeLedger(entries).find(person => person.name === 'Pablo');
+  assert.equal(pablo.received, 1);
+  assert.equal(pablo.repaid, 0.5);
+  assert.equal(pablo.balance, 0.5);
+  assert.equal(pablo.items.at(-1).service, 'Desbrota');
+  const days = new Map(D.personDays(entries).map(item => [item.name, item.days]));
+  assert.equal(days.get('Pablo'), 0.5);
+  assert.equal(days.get('Rafael'), 0.5);
+  assert.equal(days.get('Eros'), 2);
+  assert.equal(D.personalWorkDays(entries), 2);
+});
+
+test('trabalho individual de meio dia não abate troca se o acerto foi em dinheiro', () => {
+  const entries = [
+    externalTrade('2026-10-26', 'full', 1),
+    { id: 'own-cash', date: '2026-10-27', mode: 'ours', workType: 'harvest', duration: 'full', workers: 'Pablo', workerDeals: [
+      { name: 'Pablo', settlement: 'cash', workDays: 0.5, amount: 200 }
+    ] }
+  ];
+  const pablo = D.exchangeLedger(entries).find(person => person.name === 'Pablo');
+  assert.equal(pablo.repaid, 0);
+  assert.equal(pablo.balance, 1);
+  assert.equal(D.personDays(entries).find(person => person.name === 'Pablo').days, 0.5);
+});
+
+test('serviços da família ficam fora das vistas de colheita sem sair do histórico de trabalho', () => {
+  const service = { id: 'service-1', date: '2026-10-27', mode: 'ours', workType: 'service', serviceType: 'Desbrota', duration: 'half', workers: 'Eros, Pablo', workerDeals: [
+    { name: 'Eros', settlement: 'none', workDays: 0.5 },
+    { name: 'Pablo', settlement: 'exchange', workDays: 0.5, exchangeDays: 0.5 }
+  ] };
+  assert.equal(D.familyRecord(service), true);
+  assert.equal(D.visibleInMode(service, 'ours'), false);
+  assert.equal(D.visibleInMode(service, 'others'), false);
+  assert.equal(D.personalWorkDays([service]), 0.5);
+  assert.equal(D.exchangeLedger([externalTrade('2026-10-26', 'full', 1), service]).find(person => person.name === 'Pablo').repaid, 0.5);
+});
+
 test('estufadas fracionadas são somadas separadas dos dias trabalhados', () => {
   const entries = [
     { date: '2026-10-26', mode: 'others', destination: 'Pablo', duration: 'full', stufasDone: 0.8, workers: 'Eros' },

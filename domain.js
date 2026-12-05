@@ -27,6 +27,17 @@
     });
   }
 
+  function workerDeal(record, name) {
+    return (record?.workerDeals || []).find(deal => canonicalPersonKey(deal.name) === canonicalPersonKey(name)) || null;
+  }
+
+  function workerDayUnits(record, name) {
+    const deal = workerDeal(record, name);
+    const value = deal?.workDays ?? deal?.days;
+    const days = value === null || value === undefined || value === '' ? NaN : Number(value);
+    return Number.isFinite(days) && days >= 0 ? round(days) : DAY_UNITS(record);
+  }
+
   const hasWorker = (record, name) => workerNames(record).some(person => canonicalPersonKey(person) === canonicalPersonKey(name));
   const userWorked = record => {
     if (familyRecord(record)) return hasWorker(record, 'Eros');
@@ -34,7 +45,7 @@
     return false;
   };
   const sumDays = records => round((records || []).reduce((sum, record) => sum + DAY_UNITS(record), 0));
-  const personalWorkDays = records => sumDays((records || []).filter(userWorked));
+  const personalWorkDays = records => round((records || []).filter(userWorked).reduce((sum, record) => sum + (familyRecord(record) ? workerDayUnits(record, 'Eros') : DAY_UNITS(record)), 0));
 
   function participantDeals(record) {
     const existing = new Map((record?.workerDeals || []).map(deal => [canonicalPersonKey(deal.name), deal]));
@@ -43,11 +54,14 @@
       if (prior) return { ...prior, name };
       const key = personKey(name);
       const settlement = ['eros', 'pai', 'ivonei', 'silvani'].includes(key) ? 'none' : key === 'pablo' ? 'exchange' : 'cash';
+      const workDays = DAY_UNITS(record);
       return {
         name,
         settlement,
-        amount: record?.duration === 'half' ? 200 : 400,
-        exchangeDays: DAY_UNITS(record),
+        workDays,
+        amount: workDays * 400,
+        exchangeDays: workDays,
+        workDaysDefaulted: true,
         paid: false,
         amountDefaulted: true,
         exchangeDaysDefaulted: true
@@ -75,8 +89,8 @@
   }
 
   function visibleInMode(record, mode) {
-    if (mode === 'ours') return familyRecord(record);
-    if (mode === 'others') return (thirdPartyRecord(record) && userWorked(record)) || (familyRecord(record) && hasWorker(record, 'Eros'));
+    if (mode === 'ours') return familyRecord(record) && record?.workType !== 'service';
+    if (mode === 'others') return (thirdPartyRecord(record) && userWorked(record)) || (familyRecord(record) && record?.workType !== 'service' && hasWorker(record, 'Eros'));
     return record?.mode === mode;
   }
 
@@ -111,7 +125,7 @@
         const key = canonicalPersonKey(name);
         const label = key === 'ivonei' ? 'Ivonei' : name;
         const current = totals.get(key) || { name: label, days: 0 };
-        current.days += DAY_UNITS(record);
+        current.days += familyRecord(record) ? workerDayUnits(record, name) : DAY_UNITS(record);
         totals.set(key, current);
       }
     }
@@ -137,26 +151,24 @@
         if (item) {
           const days = amount(record.exchangeDays, DAY_UNITS(record));
           item.received += days;
-          item.items.push({ date: record.date, days, type: 'A receber', record });
+          item.items.push({ date: record.date, days, type: 'A receber', service: record.serviceType || record.destination || 'Trabalho', record });
         }
       }
 
       if (!familyRecord(record)) continue;
       const deals = participantDeals(record);
-      if (hasWorker(record, 'Pablo')) {
-        const pabloDeal = deals.find(deal => personKey(deal.name) === 'pablo');
-        const days = pabloDeal?.settlement === 'exchange' ? amount(pabloDeal.exchangeDays, DAY_UNITS(record)) : DAY_UNITS(record);
-        const item = get('Pablo');
-        item.repaid += days;
-        item.items.push({ date: record.date, days, type: 'Devolvido', record });
-      }
       for (const deal of deals) {
-        if (personKey(deal.name) === 'pablo' || deal.settlement !== 'exchange') continue;
+        const key = personKey(deal.name);
+        const hasSavedDeal = (record.workerDeals || []).some(saved => canonicalPersonKey(saved.name) === canonicalPersonKey(deal.name));
+        const legacyPabloRepayment = key === 'pablo' && !hasSavedDeal;
+        if (!legacyPabloRepayment && deal.settlement !== 'exchange') continue;
         const item = get(deal.name);
         if (!item) continue;
-        const days = amount(deal.exchangeDays, DAY_UNITS(record));
+        const days = legacyPabloRepayment ? DAY_UNITS(record) : amount(deal.exchangeDays, workerDayUnits(record, deal.name));
+        if (!days) continue;
         item.repaid += days;
-        item.items.push({ date: record.date, days, type: 'Devolvido', record });
+        const service = record.workType === 'service' ? (record.serviceType || 'Serviço') : (record.crop || 'Colheita');
+        item.items.push({ date: record.date, days, type: 'Devolvido', service, record });
       }
     }
 
@@ -170,7 +182,7 @@
   }
 
   const api = {
-    DAY_UNITS, familyRecord, thirdPartyRecord, workerNames, hasWorker, userWorked,
+    DAY_UNITS, familyRecord, thirdPartyRecord, workerNames, hasWorker, workerDeal, workerDayUnits, userWorked,
     sumDays, personalWorkDays, round, formatNumber, participantDeals, seasonStartYear, recordSeasonYear,
     inSeason, familyStufasInSeason, visibleInMode, externalStufaTotals,
     personalDaysByEmployer, personDays, exchangeLedger

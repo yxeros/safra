@@ -16,4 +16,10 @@
   <symbol id="ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
   <symbol id="tractor" viewBox="0 0 24 24"><path d="M3 7h8l2 5h5l3 3v4h-2m-8 0H9m-6 0V9m2 10a2 2 0 1 0 4 0m8 0a2 2 0 1 0 4 0M11 7V4h4l2 8"/><path d="M5 11h5"/></symbol>
   <symbol id="trash-2" viewBox="0 0 24 24"><path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v6m4-6v6"/></symbol>
+  <symbol id="wheat" viewBox="0 0 24 24"><path d="M12 22V5m0 5C8 10 6 8 6 5c4 0 6 2 6 5Zm0-3c0-4 2-6 6-6 0 4-2 6-6 6Zm0 8c-4 0-6-2-6-5 4 0 6 2 6 5Zm0-3c0-4 2-6 6-6 0 4-2 6-6 6Zm-4 9h8"/></symbol>
+  <symbol id="scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8.1 8.1 12 12M14 10l6-6M8.1 15.9 14 10"/></symbol>
+  <symbol id="shovel" viewBox="0 0 24 24"><path d="M12 22V11m0 0L7 6m5 5 5-5M9 3 7 6m8-3 2 3M5 9l7 4 7-4"/></symbol>
+  <symbol id="wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a5 5 0 0 0-6.4 6.4L3 18a2.1 2.1 0 0 0 3 3l5.3-5.3a5 5 0 0 0 6.4-6.4L14 13l-3-3 3.7-3.7Z"/></symbol>
+  <symbol id="truck" viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10h4l3 4v4h-7"/><circle cx="7.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></symbol>
+  <symbol id="droplets" viewBox="0 0 24 24"><path d="M12 3s-5 6-5 10a5 5 0 0 0 10 0c0-4-5-10-5-10Zm7 5s-2 2.5-2 4"/></symbol>
 </svg>

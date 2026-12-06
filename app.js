@@ -92,7 +92,7 @@
   function belongsToMode(record, selectedMode) { return D.visibleInMode(record,selectedMode); }
   function recordsOn(iso) { return data.records.filter(r => r.date === iso && calendarVisible(r)); }
   function updateSeasonLabel(){const year=D.seasonStartYear(new Date());$('.season-switch span:first-child').innerHTML=`<i></i> ${year} / ${year+1}`;}
-  function render() { updateSeasonLabel();renderCalendar(); renderSummary(); renderDayRecords(); renderAltView(); renderPickers(); }
+  function render() { updateSeasonLabel();renderCalendar(); renderSummary(); renderDayRecords(); renderAltView(); renderOwnStufaPanel(); renderPickers(); }
 
   function renderCalendar() {
     const monthName = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' }).format(currentMonth);
@@ -177,6 +177,16 @@
     }
     if(activeView!=='services')cards.unshift(['Dias trabalhados por Eros', D.formatNumber(D.personalWorkDays(records)), mode==='all'?'na safra ativa':'safra ativa · patrões, colheitas e serviços', 'users-round']);
     $('#summary-cards').innerHTML = cards.map(([label, value, hint, iconName]) => `<article class="stat-card"><span class="stat-icon">${icon(iconName,15)}</span><span class="stat-label">${label}</span><strong>${value}</strong><small>${hint}</small></article>`).join('');
+  }
+
+  function renderOwnStufaPanel() {
+    const panel=$('#own-stufa-panel');
+    const visible=activeView==='calendar'&&mode==='ours';
+    panel.classList.toggle('hidden',!visible);
+    if(!visible)return;
+    const stufas=D.familyStufasInSeason(data.stufas,D.seasonStartYear(new Date()));
+    const open=stufas.filter(stufa=>stufa.status==='open');
+    panel.innerHTML=`<div class="section-heading"><div><h3>Estufadas em andamento</h3><p>Conclua aqui quando uma estufada terminar.</p></div></div>${open.length?open.map(stufa=>`<div class="record-card"><div class="record-marker ours"></div><div class="record-main"><strong>${esc(stufa.name)}</strong><small>Iniciada em ${fmtDate(stufa.startDate)} · ${esc(stufa.ownerLabel||'Produção própria')} · ${esc(stufa.size||'Tamanho não informado')}</small></div><button type="button" class="secondary-button" data-finish="${esc(stufa.id)}" aria-label="Concluir estufada ${esc(stufa.name)}">Concluir estufada</button></div>`).join(''):'<p class="dialog-copy">Nenhuma estufada em andamento nesta safra.</p>'}`;
   }
 
   function renderDayRecords() {
@@ -333,6 +343,20 @@
 
   function openStufa(date = selectedDate) { $('#stufa-form').reset(); $('#stufa-form').elements.date.value = date; $('#stufa-dialog').showModal(); }
 
+  async function finishStufa(stufaId) {
+    const stufa=data.stufas.find(item=>item.id===stufaId);
+    if(!stufa||stufa.status!=='open')return;
+    const previousEndDate=stufa.endDate;
+    stufa.status='done';stufa.endDate=todayISO();
+    if(!await persist()){
+      stufa.status='open';
+      if(previousEndDate===undefined)delete stufa.endDate;else stufa.endDate=previousEndDate;
+      render();
+      return;
+    }
+    render();showToast(`${stufa.name} concluída`);
+  }
+
   function exchangeLedger(){
     return D.exchangeLedger(data.records);
   }
@@ -389,7 +413,6 @@
       const peopleRows=peopleDays.map(item=>`<tr><td>${esc(item.name)}</td><td>${D.formatNumber(item.days)}</td></tr>`).join('');
       const openStufas=stufas.filter(s=>s.status==='open');
       stats.innerHTML=`<div class="section-heading"><div><h3>Resumo da safra ${year} / ${year+1}</h3><p>Dias de serviço, dias que você trabalhou e estufadas usam contagens diferentes.</p></div></div><div class="stats-row">${[['Dias que trabalhei para patrões',D.formatNumber(personalDays)],['Dias trabalhados por Eros (total)',D.formatNumber(totalPersonalDays)],['Dias de serviço para patrões',D.formatNumber(serviceDays)],['Estufadas para patrões',D.formatNumber(externalStufas)],['Dias na produção da família',D.formatNumber(ownDays)],['Estufadas da família',stufas.filter(s=>s.status==='done').length],['Dias emprestados do trator',D.formatNumber(tractorDays)]].map(([label,value])=>`<article class="stat-card"><span class="stat-label">${label}</span><strong>${value}</strong></article>`).join('')}</div><div class="stats-detail"><h3>Trabalho e estufadas por patrão</h3>${employerRows?`<table class="mini-table"><thead><tr><th>Patrão</th><th>Dias que trabalhei</th><th>Dias de serviço</th><th>Estufadas</th><th>Recebido</th><th>A receber</th></tr></thead><tbody>${employerRows}</tbody></table>`:'<p class="dialog-copy">Os totais por patrão aparecem após os primeiros registros.</p>'}</div><div class="stats-detail"><h3>Pagamentos e trocas</h3><table class="mini-table"><tbody><tr><th>Recebido de patrões</th><td class="ok">${brl(received)}</td></tr><tr><th>A receber de patrões</th><td class="warn">${brl(pending)}</td></tr><tr><th>A pagar aos camaradas</th><td class="warn">${brl(ownDue)}</td></tr></tbody></table>${exchangeHtml}</div><div class="stats-detail"><h3>Estufadas em andamento</h3>${openStufas.length?openStufas.map(s=>`<div class="record-card"><div class="record-marker ours"></div><div class="record-main"><strong>${esc(s.name)}</strong><small>Iniciada em ${fmtDate(s.startDate)} · ${esc(s.ownerLabel)} · ${esc(s.size||'Tamanho não informado')}</small></div><button class="secondary-button" data-finish="${s.id}">Concluir</button></div>`).join(''):'<p class="dialog-copy">Nenhuma estufada aberta no momento.</p>'}</div><div class="stats-detail"><h3>Dias de trabalho por pessoa</h3>${peopleRows?`<table class="mini-table"><thead><tr><th>Pessoa</th><th>Dias equivalentes</th></tr></thead><tbody>${peopleRows}</tbody></table>`:'<p class="dialog-copy">Os totais aparecem conforme os registros forem lançados.</p>'}</div>`;
-      $$('[data-finish]').forEach(button=>button.onclick=async()=>{const stufa=data.stufas.find(item=>item.id===button.dataset.finish);if(stufa){stufa.status='done';stufa.endDate=todayISO();await persist();render();showToast(`${stufa.name} concluída`);}});
     }else if(activeView==='people'){
       const groups=[['employers','Patrões e contratantes'],['workers','Camaradas e trabalhadores'],['buyers','Compradores']];
       const seen=D.workerNames({workers:data.records.flatMap(D.workerNames)}).map(n=>workerKey(n)==='ivonei'?'Ivonei':n);
@@ -527,6 +550,7 @@
     e.preventDefault(); const f=e.currentTarget; const date=f.elements.date.value; const owner=f.elements.owner.value; const n=data.stufas.length+1; const stufa={id:crypto.randomUUID(),name:`Estufada ${String(n).padStart(2,'0')}`,number:n,startDate:date,status:'open',owner:owner,ownerLabel:owner==='pai'?'Pro pai':owner==='me'?'Pra mim':'Meio a meio',crop:f.elements.crop.value,size:f.elements.size.value,terrain:f.elements.terrain.value.trim(),workDates:[]};
     data.stufas.push(stufa); await persist(); selectedDate=date; currentMonth=new Date(Number(date.slice(0,4)),Number(date.slice(5,7))-1,1); $('#stufa-dialog').close(); render(); showToast(`${stufa.name} iniciada · registre o trabalho do dia`); setTimeout(()=>openRecord(date,null,'harvest'),180);
   });
+  document.addEventListener('click',event=>{if(!(event.target instanceof Element))return;const button=event.target.closest('[data-finish]');if(button)finishStufa(button.dataset.finish).catch(()=>showToast('Não foi possível concluir a estufada'));});
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
 
   function openBackup() { $('#backup-status').textContent = `${LOCAL_FILE_API?'Arquivo local neste computador':'Armazenamento deste navegador'} · ${data.records.length} registros · ${data.stufas.length} estufadas`; $('#backup-dialog').showModal(); }

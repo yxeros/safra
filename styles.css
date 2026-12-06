@@ -217,10 +217,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .record-type-options{display:grid;gap:9px}.record-type-options button{padding:13px 15px;border:1px solid #303c33;border-radius:9px;background:#151d17;text-align:left;color:#e1e9e1;font-weight:600}.record-type-options button:hover{border-color:#8eaa72;background:#1b261d}
 .event-chip.employer-chip{border-radius:4px;background:hsl(var(--employer-hue) 35% 16%);color:hsl(var(--employer-hue) 74% 82%)}
 .event-chip{display:flex;align-items:center;gap:3px}
-.event-chip .icon{width:10px;height:10px;flex:none}
+.event-chip .icon{width:12px;height:12px;flex:none}
 .event-chip .chip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:700px){.event-chip .icon{width:8px;height:8px}}
-@media(max-width:480px){.event-chip .icon{width:7px;height:7px}}
+@media(max-width:700px){.event-chip .icon{width:10px;height:10px}}
+@media(max-width:480px){.event-chip .icon{width:9px;height:9px}}
 .calendar-footer{color:#8e9d90;padding-top:13px}
 .below-calendar{padding-top:27px}
 .section-heading h3{font-size:16px;letter-spacing:-.25px}

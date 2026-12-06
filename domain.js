@@ -145,6 +145,15 @@
     const household = new Set(['eros', 'pai', 'ivonei', 'silvani']);
 
     for (const record of records || []) {
+      if (thirdPartyRecord(record) && personKey(record.destination) === 'pablo' && record.settlement !== 'exchange' && workerNames(record).some(name => personKey(name) === 'ivonei')) {
+        const item = get('Pablo');
+        if (item) {
+          const days = DAY_UNITS(record);
+          item.received += days;
+          item.items.push({ date: record.date, days, type: 'A receber', service: record.workType === 'service' ? (record.serviceType || 'Serviço') : (record.crop || 'Colheita'), record });
+        }
+      }
+
       if (thirdPartyRecord(record) && record.settlement === 'exchange') {
         const counterparty = String(record.counterparty || '').trim();
         const debtor = household.has(personKey(counterparty)) ? record.destination : (counterparty || record.destination);

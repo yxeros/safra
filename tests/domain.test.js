@@ -177,3 +177,15 @@ test('safra acompanha a virada de ano e começa em agosto', () => {
   assert.equal(D.seasonStartYear(new Date('2027-03-01T12:00:00')), 2026);
   assert.equal(D.seasonStartYear(new Date('2027-08-01T12:00:00')), 2027);
 });
+
+test('visão geral inclui colheitas, serviços da família e trator no mesmo calendário', () => {
+  const entries = [
+    externalTrade('2026-11-01', 'full', 1),
+    { id: 'family-harvest', date: '2026-11-02', mode: 'ours', duration: 'full', workers: 'Eros' },
+    { id: 'family-service', date: '2026-11-03', mode: 'ours', workType: 'service', serviceType: 'Desbrota', duration: 'half' },
+    { id: 'tractor', date: '2026-11-04', mode: 'tractor', duration: 'half' }
+  ];
+  assert.deepEqual(entries.filter(record => D.visibleInMode(record, 'all')).map(record => record.id), [
+    'job-2026-11-01', 'family-harvest', 'family-service', 'tractor'
+  ]);
+});

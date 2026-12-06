@@ -161,7 +161,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .stats-row:has(> .stat-card:nth-child(6)){grid-template-columns:repeat(3,minmax(0,1fr))}
 .stats-row:has(> .stat-card:nth-child(7)){grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(max-width:1200px) and (min-width:1001px){.stats-row:has(> .stat-card:nth-child(5)):not(:has(> .stat-card:nth-child(6))),.stats-row:has(> .stat-card:nth-child(6)){grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:1000px){.stats-row:has(> .stat-card:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1000px){.stats-row#summary-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.stats-row:has(> .stat-card:nth-child(5)):not(:has(> .stat-card:nth-child(6))),.stats-row:has(> .stat-card:nth-child(6)){grid-template-columns:repeat(2,minmax(0,1fr))}}
 .stat-card{
   min-height:105px;
   overflow:hidden;
@@ -208,7 +208,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .event-chips{gap:4px;margin-top:8px}
 .event-chip{padding:4px 6px;border-radius:5px;font-size:9px;font-weight:600;letter-spacing:.01em}
 .event-chip.ours{background:#30271a;color:#e7c488}
+.record-marker.service{background:#a985cb}
+.event-chip.service-chip{background:#2b2037;color:#d2b5f0;border-left:2px solid #a985cb;padding-left:5px}
 .event-chip.tractor{background:#14252a;color:#a5d2df}
+.legend-dot.purple{background:#a985cb}.legend-dot.blue{background:#83c3d2}
+.record-type-options{display:grid;gap:9px}.record-type-options button{padding:13px 15px;border:1px solid #303c33;border-radius:9px;background:#151d17;text-align:left;color:#e1e9e1;font-weight:600}.record-type-options button:hover{border-color:#8eaa72;background:#1b261d}
 .event-chip.employer-chip{border-radius:4px;background:hsl(var(--employer-hue) 35% 16%);color:hsl(var(--employer-hue) 74% 82%)}
 .calendar-footer{color:#8e9d90;padding-top:13px}
 .below-calendar{padding-top:27px}
@@ -300,7 +304,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .stat-card::before{top:14px;bottom:14px}
   .stat-card strong{font-size:19px;margin-top:10px}
   .calendar-panel{padding:11px 8px 9px;border-radius:12px}
-  .calendar-toolbar{height:32px;margin-bottom:8px}
+  .calendar-toolbar{height:auto;align-items:flex-start;flex-direction:column;gap:8px;margin-bottom:8px}
+  .legend{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:6px 11px;font-size:8px}
   .calendar-grid{gap:3px}
   .weekday{height:26px;font-size:8px;letter-spacing:.55px}
   .day-cell{height:68px;padding:5px 4px;border-radius:7px}

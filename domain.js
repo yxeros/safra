@@ -89,6 +89,7 @@
   }
 
   function visibleInMode(record, mode) {
+    if (mode === 'all') return true;
     if (mode === 'ours') return familyRecord(record) && record?.workType !== 'service';
     if (mode === 'others') return (thirdPartyRecord(record) && userWorked(record)) || (familyRecord(record) && record?.workType !== 'service' && hasWorker(record, 'Eros'));
     return record?.mode === mode;

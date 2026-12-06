@@ -18,6 +18,10 @@ O arquivo fica neste computador; o endereço local não sincroniza registros com
 
 Se publicado no GitHub Pages, o app também pode ser aberto pelo navegador ou instalado no celular. Nesse endereço, os registros ficam somente no armazenamento daquele navegador e aparelho; eles não sincronizam com o arquivo local deste computador nem entre aparelhos. Para usar os mesmos dados em outro aparelho, exporte e importe um backup JSON.
 
+## Calendário geral
+
+“Visão geral” reúne no mesmo calendário as colheitas para terceiros, nossa colheita, os serviços da família e os empréstimos do trator. As telas separadas continuam disponíveis para acompanhar cada grupo; ao adicionar pela visão geral, escolha o tipo de registro.
+
 ## Regras dos registros
 
 - Dias de trabalho e frações de estufada são somados separadamente. Meio dia vale 0,5 dia; em colheitas e serviços da família, cada camarada também pode ter seu próprio período, pagamento e valor de troca.

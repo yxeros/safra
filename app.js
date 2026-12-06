@@ -9,9 +9,11 @@
   const monthStart = new Date();
   let currentMonth = new Date(monthStart.getFullYear(), monthStart.getMonth(), 1);
   let selectedDate = todayISO();
-  let mode = 'others';
+  let mode = 'all';
+  let formMode = 'others';
   let activeView = 'calendar';
   let editingId = null;
+  let pendingRecordDate = selectedDate;
   let lastCalendarClick = { key: '', time: 0 };
   let toastTimer;
   let participantDrafts = new Map();
@@ -79,6 +81,10 @@
     if(activeView==='services')return D.familyRecord(record)&&record.workType==='service';
     return D.visibleInMode(record,mode);
   }
+  function startNewRecord(date=selectedDate){
+    if(activeView==='calendar'&&mode==='all'){pendingRecordDate=date;$('#record-type-dialog').showModal();return;}
+    openRecord(date);
+  }
   function monthRecords() {
     const key = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
     return data.records.filter(r => r.date.startsWith(key) && calendarVisible(r));
@@ -104,14 +110,15 @@
       const chips = records.slice(0, 2).map(r => {
         let label = r.mode==='tractor' ? `Trator · ${r.duration==='half'?'meio dia':'dia inteiro'}` : r.workType==='service' ? (r.serviceType||'Serviço') : D.familyRecord(r) ? (data.stufas.find(s => s.id === r.stufaId)?.name || 'Nossa estufada') : (r.destination || 'Trabalho');
         const family=D.familyRecord(r);const employer=D.thirdPartyRecord(r);
-        return `<div class="event-chip ${family?'ours':''} ${r.mode==='tractor'?'tractor':''} ${employer?'employer-chip':''}" ${employer?`style="--employer-hue:${employerHue(r.destination)}"`:''} data-calendar-record="${r.id}" title="Duplo clique para editar">${esc(label)}</div>`;
+        const service=family&&r.workType==='service';
+        return `<div class="event-chip ${family&&!service?'ours':''} ${service?'service-chip':''} ${r.mode==='tractor'?'tractor':''} ${employer?'employer-chip':''}" ${employer?`style="--employer-hue:${employerHue(r.destination)}"`:''} data-calendar-record="${r.id}" title="Duplo clique para editar">${esc(label)}</div>`;
       }).join('') + (records.length > 2 ? `<div class="event-chip more">+${records.length - 2} registros</div>` : '');
       cells.push(`<button class="day-cell ${muted ? 'muted' : ''} ${iso === selectedDate ? 'selected' : ''} ${iso === todayISO() ? 'today' : ''}" data-date="${iso}" aria-label="${fmtDate(iso)}${records.length ? `, ${records.length} registros` : ''}"><span class="day-num">${d.getDate()}</span><div class="event-chips">${chips}</div></button>`);
     }
     $('#calendar-grid').innerHTML = header + cells.join('');
     $$('.day-cell').forEach(cell => cell.addEventListener('click', e => {
       const date=cell.dataset.date;const event=e.target.closest('[data-calendar-record]');const key=event?`record:${event.dataset.calendarRecord}`:`day:${date}`;const now=Date.now();
-      if(lastCalendarClick.key===key&&now-lastCalendarClick.time<600){lastCalendarClick={key:'',time:0};selectedDate=date;const record=event&&data.records.find(r=>r.id===event.dataset.calendarRecord);openRecord(date,record||null);return;}
+      if(lastCalendarClick.key===key&&now-lastCalendarClick.time<600){lastCalendarClick={key:'',time:0};selectedDate=date;const record=event&&data.records.find(r=>r.id===event.dataset.calendarRecord);if(record)openRecord(date,record);else startNewRecord(date);return;}
       lastCalendarClick={key,time:now};selectedDate=date;renderCalendar();renderDayRecords();
     }));
   }
@@ -129,7 +136,18 @@
       const repayment=serviceDeals.filter(d=>d.settlement==='exchange').reduce((sum,d)=>sum+(Number(d.exchangeDays)||0),0);
       const owing=serviceDeals.filter(d=>d.settlement==='cash'&&!d.paid).reduce((sum,d)=>sum+(Number(d.amount)||0),0);
       cards=[['Serviços registrados',`${services.length}`,'na safra atual','sprout'],['Dias de serviço',D.formatNumber(serviceDays),'meios dias somam 0,5','calendar-days'],['Dias devolvidos',D.formatNumber(repayment),'pela equipe da família','users-round'],['A pagar',brl(owing),'aos camaradas deste serviço','ellipsis']];
-    } else if (mode === 'tractor') {
+      } else if (mode === 'all') {
+      const thirdParty=records.filter(D.thirdPartyRecord);
+      const familyHarvest=records.filter(r=>D.familyRecord(r)&&r.workType!=='service');
+      const familyServices=records.filter(r=>D.familyRecord(r)&&r.workType==='service');
+      const tractor=records.filter(r=>r.mode==='tractor');
+      cards=[
+        ['Colheitas para terceiros',`${D.formatNumber(D.sumDays(thirdParty))} d`,`${thirdParty.length} lançamento(s) na safra`,'arrow-up-right'],
+        ['Nossa colheita',`${D.formatNumber(D.sumDays(familyHarvest))} d`,`${unique(familyHarvest.map(r=>r.stufaId).filter(Boolean)).length} estufada(s) com trabalho`,'sprout'],
+        ['Serviços da família',`${D.formatNumber(D.sumDays(familyServices))} d`,`${familyServices.length} serviço(s) na safra`,'users-round'],
+        ['Trator do Pablo',`${D.formatNumber(D.sumDays(tractor))} d`,`${tractor.length} empréstimo(s) na safra`,'tractor']
+      ];
+      } else if (mode === 'tractor') {
       const lends=records.filter(r=>r.mode==='tractor');
       const asDays=r=>r.duration==='half'?0.5:1;
       const weekly=thisWeek.filter(r=>r.mode==='tractor');
@@ -157,7 +175,7 @@
       const stufasDone=D.externalStufaTotals(jobs);
       cards = [['Dias que trabalhei para patrões', `${D.formatNumber(workedDays)}`, 'meios dias somam 0,5', 'calendar-days'], ['Estufadas para patrões', `${D.formatNumber(stufasDone)}`, 'frações somadas separadas dos dias', 'sprout'], ['Valor registrado', brl(amount), 'serviços lançados', 'arrow-up-right'], ['A receber', brl(unpaid), 'do contratante', 'ellipsis'], ['Troca a receber', `${D.formatNumber(credit)} d`, 'saldo positivo com os parceiros', 'users-round']];
     }
-    if(activeView!=='services')cards.unshift(['Dias trabalhados por Eros', D.formatNumber(D.personalWorkDays(records)), 'safra ativa · patrões, colheitas e serviços', 'users-round']);
+    if(activeView!=='services')cards.unshift(['Dias trabalhados por Eros', D.formatNumber(D.personalWorkDays(records)), mode==='all'?'na safra ativa':'safra ativa · patrões, colheitas e serviços', 'users-round']);
     $('#summary-cards').innerHTML = cards.map(([label, value, hint, iconName]) => `<article class="stat-card"><span class="stat-icon">${icon(iconName,15)}</span><span class="stat-label">${label}</span><strong>${value}</strong><small>${hint}</small></article>`).join('');
   }
 
@@ -170,7 +188,7 @@
     $('#day-records').innerHTML = entries.map(r => {
       const duration = r.duration === 'half' ? 'Meio dia' : 'Dia inteiro';
       let title, sub, value, status;
-      const countedAsOurs = D.familyRecord(r)&&(mode==='ours'||(mode==='others'&&D.hasWorker(r,'Eros')));
+      const countedAsOurs = D.familyRecord(r)&&(mode==='all'||mode==='ours'||(mode==='others'&&D.hasWorker(r,'Eros')));
       if(r.workType==='service'&&D.familyRecord(r)){
         title=r.serviceType||'Serviço da família';
         const deals=D.participantDeals(r).map(d=>`${d.name}: ${D.formatNumber(D.workerDayUnits(r,d.name))} d · ${d.settlement==='exchange'?`${D.formatNumber(d.exchangeDays??D.workerDayUnits(r,d.name))} d devolvido`:d.settlement==='none'?'sem pagamento':`${d.paid?'pago':'a pagar'} ${brl(d.amount)}`}`).join(' · ');
@@ -191,7 +209,7 @@
         value = r.settlement === 'exchange' ? `+${Number(r.exchangeDays??dayUnits(r)).toLocaleString('pt-BR')} dia(s)` : r.settlement === 'none' ? '—' : brl(r.amount); status = r.paid ? 'Pago' : settle;
       }
       const employerMarker=r.mode==='others'&&!r.alsoOurs;
-      return `<article class="record-card"><div class="record-marker ${r.mode === 'ours'||r.alsoOurs ? 'ours' : r.mode==='tractor'?'tractor':employerMarker?'employer':''}" ${employerMarker?`style="--employer-hue:${employerHue(r.destination)}"`:''}></div><div class="record-main"><strong>${esc(title)}</strong><small>${esc(sub)}</small></div><div class="record-value">${esc(value)}<small>${esc(status)}</small></div><div class="record-actions"><button class="record-action" data-edit="${r.id}" aria-label="Editar registro">${icon('pencil',16)}</button><button class="record-action danger-icon" data-delete-record="${r.id}" aria-label="Excluir registro">${icon('trash-2',16)}</button></div></article>`;
+      return `<article class="record-card"><div class="record-marker ${r.workType==='service'?'service':r.mode === 'ours'||r.alsoOurs ? 'ours' : r.mode==='tractor'?'tractor':employerMarker?'employer':''}" ${employerMarker?`style="--employer-hue:${employerHue(r.destination)}"`:''}></div><div class="record-main"><strong>${esc(title)}</strong><small>${esc(sub)}</small></div><div class="record-value">${esc(value)}<small>${esc(status)}</small></div><div class="record-actions"><button class="record-action" data-edit="${r.id}" aria-label="Editar registro">${icon('pencil',16)}</button><button class="record-action danger-icon" data-delete-record="${r.id}" aria-label="Excluir registro">${icon('trash-2',16)}</button></div></article>`;
     }).join('');
     $$('[data-edit]').forEach(btn => btn.addEventListener('click', () => { const r=data.records.find(x=>x.id===btn.dataset.edit); if(r)openRecord(r.date,r); }));
     $$('[data-delete-record]').forEach(btn=>btn.addEventListener('click',()=>removeRecord(btn.dataset.deleteRecord)));
@@ -226,24 +244,24 @@
     $('#participant-rows').append(row);
     settlement.dispatchEvent(new Event('change'));
   }
-  function isFamilyEntryInForm(){return mode==='ours'||(mode==='others'&&Boolean($('#own-stufa-select')?.value));}
+  function isFamilyEntryInForm(){return formMode==='ours'||(formMode==='others'&&Boolean($('#own-stufa-select')?.value));}
   function syncFamilyFields(){
-    const linked=mode==='others'&&Boolean($('#own-stufa-select').value);const family=mode==='ours'||linked;
-    const serviceEntry=mode==='ours'&&$('#record-form').elements.workType.value==='service';
-    $('#work-type-label').classList.toggle('hidden',mode!=='ours');
+    const linked=formMode==='others'&&Boolean($('#own-stufa-select').value);const family=formMode==='ours'||linked;
+    const serviceEntry=formMode==='ours'&&$('#record-form').elements.workType.value==='service';
+    $('#work-type-label').classList.toggle('hidden',formMode!=='ours');
     $('#service-type-label').classList.toggle('hidden',!serviceEntry);
-    $('#destination-label').classList.toggle('hidden',mode!=='others'||linked);
-    $('#kind-label').classList.toggle('hidden',mode!=='others'||linked);
-    $('#amount-label').classList.toggle('hidden',mode!=='others'||linked||$('#record-form').elements.settlement.value!=='cash');
-    $('#paid-label').classList.toggle('hidden',mode!=='others'||linked);
-    $('#stufas-done-label').classList.toggle('hidden',mode!=='others'||linked);
-    $('#counterparty-label').classList.toggle('hidden',mode!=='others'||linked||$('#record-form').elements.settlement.value!=='exchange');
-    $('#exchange-days-label').classList.toggle('hidden',mode!=='others'||linked||$('#record-form').elements.settlement.value!=='exchange');
+    $('#destination-label').classList.toggle('hidden',formMode!=='others'||linked);
+    $('#kind-label').classList.toggle('hidden',formMode!=='others'||linked);
+    $('#amount-label').classList.toggle('hidden',formMode!=='others'||linked||$('#record-form').elements.settlement.value!=='cash');
+    $('#paid-label').classList.toggle('hidden',formMode!=='others'||linked);
+    $('#stufas-done-label').classList.toggle('hidden',formMode!=='others'||linked);
+    $('#counterparty-label').classList.toggle('hidden',formMode!=='others'||linked||$('#record-form').elements.settlement.value!=='exchange');
+    $('#exchange-days-label').classList.toggle('hidden',formMode!=='others'||linked||$('#record-form').elements.settlement.value!=='exchange');
     $('#own-finish-label').classList.toggle('hidden',!linked);
     $('#owner-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new'||serviceEntry);
     $('#crop-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new'||serviceEntry);
     $('#size-label').classList.toggle('hidden',$('#own-stufa-select').value!=='__new'||serviceEntry);
-    $('#stufa-label').classList.toggle('hidden',mode!=='ours'||serviceEntry);
+    $('#stufa-label').classList.toggle('hidden',formMode!=='ours'||serviceEntry);
     $('#participant-list .payments-title').classList.toggle('hidden',!family);
     $('#participant-list .helper-text').textContent=family?'Informe os dias de cada camarada. Pablo e quem tem saldo começam em “Troca”; confira se esse trabalho realmente devolveu dias.':'Equipe apenas informativa: sem pagamento individual neste registro.';
   }
@@ -264,38 +282,38 @@
   }
   setupWorkerPicker();
 
-  function openRecord(date = selectedDate, record = null) {
+  function openRecord(date = selectedDate, record = null, selectedType = null) {
     const dialog = $('#record-dialog');
     const form = $('#record-form');
-    if(!record&&activeView==='services')mode='ours';
-    if(record){mode=record.mode;if(activeView==='calendar'||activeView==='services'){$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));const label=mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo';$('#crumb-view').textContent=label;$('#page-title').textContent=activeView==='services'?'Serviços da família':label;}}
+    if(record){formMode=record.mode;if(activeView!=='calendar'||mode!=='all')mode=record.mode;if(activeView==='calendar'||activeView==='services'){$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));const label=formMode==='others'?'Colheitas para terceiros':formMode==='ours'?'Nossa colheita':'Trator do Pablo';const pageLabel=activeView==='services'?'Serviços da família':mode==='all'?'Visão geral':label;$('#crumb-view').textContent=pageLabel;$('#page-title').textContent=pageLabel;}}
+    else {const category=selectedType||(activeView==='services'?'service':mode==='all'?'others':mode);formMode=['harvest','service'].includes(category)?'ours':category;}
     editingId = record?.id || null;participantDrafts=new Map();
-    form.reset(); form.elements.date.value = date; form.elements.duration.value = 'full';form.elements.exchangeDays.value=1;form.elements.exchangeDays.dataset.defaulted='true';form.elements.workType.value=record?.workType||(activeView==='services'?'service':'harvest');
-    $('#dialog-title').textContent = record ? 'Editar registro' : mode==='tractor' ? 'Registrar empréstimo do trator' : mode === 'ours' ? (form.elements.workType.value==='service'?'Registrar serviço da família':'Registrar dia de colheita') : 'Registrar trabalho';
-    $('#destination-label').classList.toggle('hidden', mode === 'ours');
-    $('#stufa-label').classList.toggle('hidden', mode !== 'ours');
-    $('#own-link-label').classList.toggle('hidden', mode !== 'others');
+    form.reset(); form.elements.date.value = date; form.elements.duration.value = 'full';form.elements.exchangeDays.value=1;form.elements.exchangeDays.dataset.defaulted='true';form.elements.workType.value=record?.workType||(selectedType==='service'||activeView==='services'?'service':'harvest');
+    $('#dialog-title').textContent = record ? 'Editar registro' : formMode==='tractor' ? 'Registrar empréstimo do trator' : formMode === 'ours' ? (form.elements.workType.value==='service'?'Registrar serviço da família':'Registrar dia de colheita') : 'Registrar trabalho';
+    $('#destination-label').classList.toggle('hidden', formMode === 'ours');
+    $('#stufa-label').classList.toggle('hidden', formMode !== 'ours');
+    $('#own-link-label').classList.toggle('hidden', formMode !== 'others');
     $('#own-finish-label').classList.add('hidden');
-    $('#kind-label').classList.toggle('hidden', mode === 'ours');
-    $('#amount-label').classList.toggle('hidden', mode === 'ours');
-    $('#paid-label').classList.toggle('hidden', mode === 'ours');
-    $('#kind-label').classList.toggle('hidden', mode !== 'others');
-    $('#amount-label').classList.toggle('hidden', mode !== 'others');
-    $('#paid-label').classList.toggle('hidden', mode !== 'others');
-    $('#stufas-done-label').classList.toggle('hidden',mode!=='others');
+    $('#kind-label').classList.toggle('hidden', formMode === 'ours');
+    $('#amount-label').classList.toggle('hidden', formMode === 'ours');
+    $('#paid-label').classList.toggle('hidden', formMode === 'ours');
+    $('#kind-label').classList.toggle('hidden', formMode !== 'others');
+    $('#amount-label').classList.toggle('hidden', formMode !== 'others');
+    $('#paid-label').classList.toggle('hidden', formMode !== 'others');
+    $('#stufas-done-label').classList.toggle('hidden',formMode!=='others');
     $('#exchange-days-label').classList.add('hidden');
     $('#others-workers-label').classList.add('hidden');
-    $('#participant-list').classList.toggle('hidden', mode === 'tractor');
-    $('#worker-picker').classList.toggle('hidden',mode==='tractor');
-    $('#destination-label').classList.toggle('hidden',mode!=='others');
+    $('#participant-list').classList.toggle('hidden', formMode === 'tractor');
+    $('#worker-picker').classList.toggle('hidden',formMode==='tractor');
+    $('#destination-label').classList.toggle('hidden',formMode!=='others');
     $('#counterparty-label').classList.add('hidden');
     $('#delete-record').classList.toggle('hidden',!record);
     $('#participant-rows').innerHTML = '';
-    const selectedWorkers=record?D.workerNames(record):mode==='others'?['Eros']:[];
+    const selectedWorkers=record?D.workerNames(record):formMode==='others'?['Eros']:[];
     if(record&&D.thirdPartyRecord(record)&&selectedWorkers.length===0&&record.teamConfirmed!==true)selectedWorkers.push('Eros');
     renderWorkerChecklist(selectedWorkers);
     $('#crop-label').classList.add('hidden'); $('#size-label').classList.add('hidden'); $('#owner-label').classList.add('hidden');
-    if (mode === 'ours' && !record && form.elements.workType.value==='harvest' && !data.stufas.some(s => s.status === 'open')) { dialog.close(); openStufa(date); return; }
+    if (formMode === 'ours' && !record && form.elements.workType.value==='harvest' && !data.stufas.some(s => s.status === 'open')) { dialog.close(); openStufa(date); return; }
     renderPickers();
     if (record) {
       form.elements.date.value=record.date; form.elements.duration.value=record.duration; form.elements.notes.value=record.notes||'';
@@ -389,7 +407,17 @@
     }
   }
 
-  function changeMode(next) { mode=next;activeView='calendar';$$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-view]').forEach(b=>b.classList.remove('active'));$('#calendar-view').classList.remove('hidden');$('.below-calendar').classList.remove('hidden');$('#summary-cards').classList.remove('hidden');$('#stats-view').classList.add('hidden');$('#people-view').classList.add('hidden');$('#exchanges-view').classList.add('hidden');$('.page-heading .primary-button').classList.remove('hidden');const heading=mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo';$('#crumb-view').textContent=heading;$('#page-title').textContent=heading;$('#page-subtitle').textContent=mode==='others'?'Acompanhe colheitas, dias de trabalho e pagamentos para terceiros.':mode==='ours'?'Acompanhe estufadas, equipe e acertos individuais.':'Anote os dias em que emprestamos o trator para o Pablo.';render(); }
+  function changeMode(next) {
+    mode=next;activeView='calendar';
+    $$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+    $$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+    $$('.nav-item[data-view]').forEach(b=>b.classList.remove('active'));
+    $('#calendar-view').classList.remove('hidden');$('.below-calendar').classList.remove('hidden');$('#summary-cards').classList.remove('hidden');
+    $('#stats-view').classList.add('hidden');$('#people-view').classList.add('hidden');$('#exchanges-view').classList.add('hidden');$('.page-heading .primary-button').classList.remove('hidden');
+    const heading=mode==='all'?'Visão geral':mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo';
+    const subtitle=mode==='all'?'Colheitas, serviços da família e trator reunidos no mesmo calendário.':mode==='others'?'Acompanhe colheitas, dias de trabalho e pagamentos para terceiros.':mode==='ours'?'Acompanhe estufadas, equipe e acertos individuais.':'Anote os dias em que emprestamos o trator para o Pablo.';
+    $('#crumb-view').textContent=heading;$('#page-title').textContent=heading;$('#page-subtitle').textContent=subtitle;render();
+  }
   function changeView(next) {
     activeView = next;
     if(next==='services')mode='ours';
@@ -398,9 +426,9 @@
     $('.page-heading .primary-button').classList.toggle('hidden',!calendar);
     $('#stats-view').classList.toggle('hidden', next !== 'stats'); $('#people-view').classList.toggle('hidden', next !== 'people');$('#exchanges-view').classList.toggle('hidden',next!=='exchanges');
     $$('.mode-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$$('.nav-item[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
-    const label = next === 'calendar' ? (mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo') : next === 'services' ? 'Serviços da família' : next === 'exchanges' ? 'Trocas de dias' : next === 'stats' ? 'Estatísticas' : 'Pessoas';
+    const label = next === 'calendar' ? (mode==='all'?'Visão geral':mode==='others'?'Colheitas para terceiros':mode==='ours'?'Nossa colheita':'Trator do Pablo') : next === 'services' ? 'Serviços da família' : next === 'exchanges' ? 'Trocas de dias' : next === 'stats' ? 'Estatísticas' : 'Pessoas';
     $('#crumb-view').textContent = label; $('#page-title').textContent = label;
-    $('#page-subtitle').textContent = next === 'calendar' ? (mode==='tractor'?'Anote os dias em que emprestamos o trator para o Pablo.':'Organize as colheitas e acompanhe as estufadas.') : next === 'services' ? 'Registre desbrota e outros trabalhos da família separadamente das colheitas.' : next === 'exchanges' ? 'Veja os créditos, os serviços de devolução e o saldo de cada pessoa.' : next === 'stats' ? 'Acompanhe os números importantes da safra.' : 'Gerencie pessoas, pagamentos e tipos de serviço.';
+    $('#page-subtitle').textContent = next === 'calendar' ? (mode==='all'?'Colheitas, serviços da família e trator reunidos no mesmo calendário.':mode==='tractor'?'Anote os dias em que emprestamos o trator para o Pablo.':'Organize as colheitas e acompanhe as estufadas.') : next === 'services' ? 'Registre desbrota e outros trabalhos da família separadamente das colheitas.' : next === 'exchanges' ? 'Veja os créditos, os serviços de devolução e o saldo de cada pessoa.' : next === 'stats' ? 'Acompanhe os números importantes da safra.' : 'Gerencie pessoas, pagamentos e tipos de serviço.';
     $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === next));
     render();
   }
@@ -420,7 +448,7 @@
   function hydrateIcons() {
     $('[data-view="calendar"] .nav-item span, .nav-item[data-view="calendar"] span')?.replaceChildren();
     const targets = [
-      ['.nav-item[data-mode="others"] span','arrow-up-right'], ['.nav-item[data-mode="ours"] span','sprout'], ['.nav-item[data-mode="tractor"] span','tractor'], ['.nav-item[data-view="services"] span','sprout'], ['.nav-item[data-view="exchanges"] span','users-round'], ['.nav-item[data-view="stats"] span','chart-no-axes-column-increasing'], ['.nav-item[data-view="people"] span','users-round'],
+      ['.nav-item[data-mode="all"] span','calendar-days'], ['.nav-item[data-mode="others"] span','arrow-up-right'], ['.nav-item[data-mode="ours"] span','sprout'], ['.nav-item[data-mode="tractor"] span','tractor'], ['.nav-item[data-view="services"] span','sprout'], ['.nav-item[data-view="exchanges"] span','users-round'], ['.nav-item[data-view="stats"] span','chart-no-axes-column-increasing'], ['.nav-item[data-view="people"] span','users-round'],
       ['#backup-top','arrow-up-from-line'], ['#backup-open','cloud-download'], ['.top-actions .icon-button[title="Ajuda"]','circle-help'],
       ['.mode-tab[data-mode="others"] .mode-icon','arrow-up-right'], ['.mode-tab[data-mode="ours"] .mode-icon','sprout'],
       ['#prev-month','chevron-left'], ['#next-month','chevron-right'], ['.page-heading .primary-button span','plus']
@@ -444,8 +472,9 @@
   window.addEventListener('resize', () => { if (window.innerWidth > 700 && $('#sidebar').classList.contains('is-open')) setMobileMenuOpen(false); });
   $$('.mode-tab,.nav-item[data-mode]').forEach(b => b.addEventListener('click', () => changeMode(b.dataset.mode)));
   $$('.nav-item[data-view]').forEach(b => b.addEventListener('click', () => changeView(b.dataset.view)));
-  $('#add-record').onclick = () => openRecord(selectedDate);
-  $('#add-day-record').onclick = () => openRecord(selectedDate);
+  $('#add-record').onclick = () => startNewRecord(selectedDate);
+  $('#add-day-record').onclick = () => startNewRecord(selectedDate);
+  $$('[data-record-type]').forEach(button=>button.addEventListener('click',()=>{const type=button.dataset.recordType;$('#record-type-dialog').close();openRecord(pendingRecordDate,null,type);}));
   $('#record-form').elements.workType.addEventListener('change',syncFamilyFields);
   $('#record-form').elements.settlement.addEventListener('change', e => {
     const trade = e.target.value === 'exchange'; const none = e.target.value === 'none';
@@ -466,7 +495,7 @@
   $('#own-stufa-select').addEventListener('change',()=>refreshParticipantRows());
   $('#delete-record').addEventListener('click',()=>{if(editingId)removeRecord(editingId);});
   $('#record-form').addEventListener('submit', async e => {
-    e.preventDefault(); const f = e.currentTarget; const duration = f.elements.duration.value; const ownTarget=mode==='others'?f.elements.ownStufaId.value:'';const familyEntry=isFamilyEntryInForm();const workerNames = $$('#worker-checklist input:checked').map(box=>box.value); workerNames.forEach(n=>{ if(!data.people.workers.includes(n)) data.people.workers.push(n); });
+    e.preventDefault(); const f = e.currentTarget; const duration = f.elements.duration.value; const ownTarget=formMode==='others'?f.elements.ownStufaId.value:'';const familyEntry=isFamilyEntryInForm();const workerNames = $$('#worker-checklist input:checked').map(box=>box.value); workerNames.forEach(n=>{ if(!data.people.workers.includes(n)) data.people.workers.push(n); });
     const workerDeals = familyEntry ? $$('.participant-row',f).map(row=>{const workDayInput=row.querySelector('[name="participantWorkDays"]'),amountInput=row.querySelector('[name="participantAmount"]'),exchangeInput=row.querySelector('[name="participantExchangeDays"]');const workDays=Number(workDayInput.value);return {name:row.dataset.workerName,workDays,workDaysDefaulted:workDayInput.dataset.defaulted==='true',settlement:row.querySelector('[name="participantSettlement"]').value,amount:amountInput.value===''?workDays*400:Number(amountInput.value),amountDefaulted:amountInput.dataset.defaulted==='true',exchangeDays:exchangeInput.value===''?workDays:Number(exchangeInput.value),exchangeDaysDefaulted:exchangeInput.dataset.defaulted==='true',paid:row.querySelector('[name="participantPaid"]').checked};}).filter(d=>d.name) : [];
     if(familyEntry&&workerDeals.some(deal=>![0.5,1].includes(deal.workDays)||deal.workDays>dayUnits({duration}))){showToast(`Cada camarada pode registrar até ${D.formatNumber(dayUnits({duration}))} dia(s) neste lançamento`);return;}
     if(familyEntry&&workerDeals.some(deal=>!Number.isFinite(deal.amount)||deal.amount<0||!Number.isFinite(deal.exchangeDays)||deal.exchangeDays<0)){showToast('Confira os valores e dias de cada acerto');return;}
@@ -475,20 +504,20 @@
     const allWorkerNames = workerNames;
     const date=f.elements.date.value;
     if(!date){showToast('Informe uma data válida');return;}
-    const workType=mode==='ours'?f.elements.workType.value:(ownTarget&&ownTarget!=='__new'?'harvest':'harvest');
+    const workType=formMode==='ours'?f.elements.workType.value:(ownTarget&&ownTarget!=='__new'?'harvest':'harvest');
     const serviceType=workType==='service'?String(f.elements.serviceType.value||'Desbrota').trim():'';
-    let stufaId=mode==='ours'&&workType==='harvest'?f.elements.stufaId.value:(ownTarget&&ownTarget!=='__new'?ownTarget:'');
+    let stufaId=formMode==='ours'&&workType==='harvest'?f.elements.stufaId.value:(ownTarget&&ownTarget!=='__new'?ownTarget:'');
     let createdStufaByRecord=false;
-    if(mode==='ours'&&workType==='harvest'){
+    if(formMode==='ours'&&workType==='harvest'){
       const stufa=data.stufas.find(s=>s.id===stufaId);if(!stufa){showToast('Escolha uma estufada');return;}stufa.workDates=unique([...(stufa.workDates||[]),date]).sort();
-    }else if(mode==='others'&&ownTarget==='__new'){
+    }else if(formMode==='others'&&ownTarget==='__new'){
       const owner=f.elements.owner.value;const number=data.stufas.length+1;const stufa={id:crypto.randomUUID(),name:`Estufada ${String(number).padStart(2,'0')}`,number,startDate:date,status:f.elements.ownStufaFinish.value,owner,ownerLabel:owner==='pai'?'Pro pai':owner==='me'?'Pra mim':'Meio a meio',crop:f.elements.crop.value,size:f.elements.size.value,terrain:'',workDates:[date]};data.stufas.push(stufa);stufaId=stufa.id;createdStufaByRecord=true;
-    }else if(mode==='others'&&stufaId){
+    }else if(formMode==='others'&&stufaId){
       const stufa=data.stufas.find(s=>s.id===stufaId);if(stufa){stufa.workDates=unique([...(stufa.workDates||[]),date]).sort();stufa.status=f.elements.ownStufaFinish.value;const previous=data.records.find(r=>r.id===editingId);createdStufaByRecord=!!(previous?.createdStufaByRecord&&previous.stufaId===stufaId);}
     }
     const selfCounterparty=['eros','pai','ivonei','silvani'].includes(String(f.elements.counterparty.value||'').trim().toLocaleLowerCase('pt-BR'));
-    const externalWork=mode==='others'&&!familyEntry;
-    const record = { id: editingId||crypto.randomUUID(), date, mode, duration, workType, serviceType, destination: externalWork ? f.elements.destination.value : mode==='tractor'?'Pablo':'', settlement: externalWork ? f.elements.settlement.value : 'none', amount: externalWork ? (f.elements.amount.value===''?(duration==='half'?200:400):Number(f.elements.amount.value)) : 0, paid: externalWork && f.elements.paid.value === 'yes', counterparty: externalWork&&f.elements.settlement.value==='exchange'&&selfCounterparty?f.elements.destination.value:externalWork?f.elements.counterparty.value:'', exchangeDays:externalWork&&f.elements.settlement.value==='exchange'?(f.elements.exchangeDays.value===''?dayUnits({duration}):Number(f.elements.exchangeDays.value)):0,stufasDone:externalWork?Number(f.elements.stufasDone.value)||0:0, workers: unique(allWorkerNames).join(', '), teamConfirmed:true, workerDeals, stufaId, alsoOurs:mode==='others'&&!!stufaId, createdStufaByRecord, notes: f.elements.notes.value.trim() };
+    const externalWork=formMode==='others'&&!familyEntry;
+    const record = { id: editingId||crypto.randomUUID(), date, mode:formMode, duration, workType, serviceType, destination: externalWork ? f.elements.destination.value : formMode==='tractor'?'Pablo':'', settlement: externalWork ? f.elements.settlement.value : 'none', amount: externalWork ? (f.elements.amount.value===''?(duration==='half'?200:400):Number(f.elements.amount.value)) : 0, paid: externalWork && f.elements.paid.value === 'yes', counterparty: externalWork&&f.elements.settlement.value==='exchange'&&selfCounterparty?f.elements.destination.value:externalWork?f.elements.counterparty.value:'', exchangeDays:externalWork&&f.elements.settlement.value==='exchange'?(f.elements.exchangeDays.value===''?dayUnits({duration}):Number(f.elements.exchangeDays.value)):0,stufasDone:externalWork?Number(f.elements.stufasDone.value)||0:0, workers: unique(allWorkerNames).join(', '), teamConfirmed:true, workerDeals, stufaId, alsoOurs:formMode==='others'&&!!stufaId, createdStufaByRecord, notes: f.elements.notes.value.trim() };
     if (record.settlement === 'exchange') record.amount = 0;
     if(editingId){const previous=data.records.find(r=>r.id===editingId);if(previous?.stufaId&&(previous.stufaId!==record.stufaId||previous.date!==record.date)){const old=data.stufas.find(s=>s.id===previous.stufaId);const hasOther=data.records.some(r=>r.id!==editingId&&r.stufaId===previous.stufaId&&r.date===previous.date);if(old&&!hasOther)old.workDates=(old.workDates||[]).filter(d=>d!==previous.date);}if(previous?.createdStufaByRecord&&previous.stufaId!==record.stufaId&&!data.records.some(r=>r.id!==editingId&&r.stufaId===previous.stufaId))data.stufas=data.stufas.filter(s=>s.id!==previous.stufaId);const i=data.records.findIndex(r=>r.id===editingId);data.records[i]={...data.records[i],...record,id:editingId};}
     else data.records.push(record);
@@ -496,7 +525,7 @@
   });
   $('#stufa-form').addEventListener('submit', async e => {
     e.preventDefault(); const f=e.currentTarget; const date=f.elements.date.value; const owner=f.elements.owner.value; const n=data.stufas.length+1; const stufa={id:crypto.randomUUID(),name:`Estufada ${String(n).padStart(2,'0')}`,number:n,startDate:date,status:'open',owner:owner,ownerLabel:owner==='pai'?'Pro pai':owner==='me'?'Pra mim':'Meio a meio',crop:f.elements.crop.value,size:f.elements.size.value,terrain:f.elements.terrain.value.trim(),workDates:[]};
-    data.stufas.push(stufa); await persist(); selectedDate=date; currentMonth=new Date(Number(date.slice(0,4)),Number(date.slice(5,7))-1,1); $('#stufa-dialog').close(); render(); showToast(`${stufa.name} iniciada · registre o trabalho do dia`); setTimeout(()=>openRecord(date),180);
+    data.stufas.push(stufa); await persist(); selectedDate=date; currentMonth=new Date(Number(date.slice(0,4)),Number(date.slice(5,7))-1,1); $('#stufa-dialog').close(); render(); showToast(`${stufa.name} iniciada · registre o trabalho do dia`); setTimeout(()=>openRecord(date,null,'harvest'),180);
   });
   $$('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));
 
